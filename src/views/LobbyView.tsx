@@ -19,6 +19,7 @@ import {
 import Card, { CardVariant } from '../components/Card';
 import Button from '../components/Button';
 import GameSettingsModal from '../components/GameSettingsModal';
+import TournamentBracket from '../components/TournamentBracket';
 import { useGame } from '../contexts/GameContext';
 import { getRandomName } from '../utils/nameGenerator';
 import { getTournamentRoundPlan } from '../utils/gameLogic';
@@ -251,6 +252,28 @@ const LobbyView: React.FC = () => {
           )}
         </Card>
       </div>
+
+      {/* Tournament Bracket Preview (in Tournament Mode) */}
+      {settings.mode === 'tournament' && tournamentPlan.length > 0 && (
+        <Card variant="dark" innerClassName="p-3.5 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy size={18} weight="fill" className="text-kapoww-warning" />
+              <h3 className="font-heading text-sm sm:text-base text-white">Tournament Bracket</h3>
+            </div>
+            <span className="text-[11px] font-sans font-semibold text-white/65">
+              {tournamentPlan.length} {tournamentPlan.length === 1 ? 'round' : 'rounds'}
+            </span>
+          </div>
+          <TournamentBracket
+            entries={settings.playFormat === 'teams' ? teams : players}
+            plan={tournamentPlan}
+            currentRound={0}
+            highlightId={settings.playFormat === 'teams' ? currentPlayer?.teamId : currentPlayer?.id}
+            compact
+          />
+        </Card>
+      )}
 
       {/* Team Picker (when Teams format is active) */}
       {settings.playFormat === 'teams' ? (

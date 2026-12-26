@@ -5,10 +5,11 @@ import { House, Repeat, Crown, ChartBar, Trophy } from '@phosphor-icons/react';
 import { useGame } from '../contexts/GameContext';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import TournamentBracket from '../components/TournamentBracket';
 
 const ResultsView: React.FC = () => {
   const { code } = useParams();
-  const { sessionId, syncWithRoom, players, teams, settings, resetGame, currentPlayer, playRematch } = useGame();
+  const { sessionId, syncWithRoom, players, teams, settings, tournamentState, resetGame, currentPlayer, playRematch } = useGame();
 
   useEffect(() => {
     if (code && !sessionId) {
@@ -204,6 +205,24 @@ const ResultsView: React.FC = () => {
                 </div>
               ))}
             </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Completed Tournament Bracket */}
+      {isTournament && tournamentState && tournamentState.plan.length > 0 && (
+        <div className="w-full">
+          <Card variant="dark" innerClassName="p-3.5 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2 pb-2 border-b-2 border-white/10">
+              <Trophy size={20} weight="fill" className="text-kapoww-warning" />
+              <h3 className="font-heading text-sm sm:text-base text-white">Tournament Bracket</h3>
+            </div>
+            <TournamentBracket
+              entries={isTeams ? teams : players}
+              plan={tournamentState.plan}
+              currentRound={tournamentState.currentRound}
+              highlightId={isTeams ? currentPlayer?.teamId : currentPlayer?.id}
+            />
           </Card>
         </div>
       )}

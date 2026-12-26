@@ -20,6 +20,7 @@ import { useSound } from '../hooks/useSound';
 import ChoiceButton from '../components/ChoiceButton';
 import Card from '../components/Card';
 import Button from '../components/Button';
+import TournamentBracket from '../components/TournamentBracket';
 
 const GameView: React.FC = () => {
   const { code } = useParams();
@@ -182,7 +183,7 @@ const GameView: React.FC = () => {
       : [...players].sort((a, b) => b.roundScore - a.roundScore || b.score - a.score);
 
     return (
-      <div className="w-full max-w-3xl mx-auto px-3 sm:px-6 py-6 flex flex-col gap-5 flex-1 justify-center">
+      <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-5 flex flex-col gap-5 flex-1 justify-center">
         <Card variant="purple" innerClassName="space-y-4">
           <div className="text-center space-y-1">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-kapoww-warning text-[#2E1065] font-heading text-xs">
@@ -198,6 +199,18 @@ const GameView: React.FC = () => {
               </p>
             )}
           </div>
+
+          {/* Visual Tournament Bracket */}
+          {tournamentState.plan.length > 0 && (
+            <div className="p-3 rounded-2xl bg-black/25 border-2 border-white/15">
+              <TournamentBracket
+                entries={isTeams ? teams : players}
+                plan={tournamentState.plan}
+                currentRound={tournamentState.currentRound}
+                highlightId={isTeams ? currentPlayer?.teamId : currentPlayer?.id}
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             {rankedList.map((entry, idx) => {
