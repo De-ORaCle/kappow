@@ -1,195 +1,234 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Trophy, House, Repeat, Crown, ChartBar, Star } from '@phosphor-icons/react';
+import { useParams } from 'react-router-dom';
+import { House, Repeat, Crown, ChartBar, Trophy } from '@phosphor-icons/react';
 import { useGame } from '../contexts/GameContext';
 import Card from '../components/Card';
 import Button from '../components/Button';
 
 const ResultsView: React.FC = () => {
-  const { players, resetGame, syncWithRoom, gameCode, currentPlayer, playRematch } = useGame();
+  const { code } = useParams();
+  const { sessionId, syncWithRoom, players, teams, settings, resetGame, currentPlayer, playRematch } = useGame();
 
-  const sortedPlayers = [...players].sort((a, b) => b.score - a.score);
-  const podium = sortedPlayers.slice(0, 3);
-  const others = sortedPlayers.slice(3);
+  useEffect(() => {
+    if (code && !sessionId) {
+      syncWithRoom(code);
+    }
+  }, [code, sessionId, syncWithRoom]);
 
-  const getDisplayName = (player: typeof players[0]) => {
+  const isTeams = settings.playFormat === 'teams';
+  const isTournament = settings.mode === 'tournament';
+
+  const getDisplayName = (player: (typeof players)[0]) => {
     if (player.id === currentPlayer?.id && !player.isHost) {
-      return `${player.name} (YOU)`;
+      return `${player.name} (You)`;
     }
     return player.name;
   };
 
+  type ResultEntry = {
+    id: string;
+    name: string;
+    score: number;
+    subtitle?: string;
+  };
 
+  const sortedEntries: ResultEntry[] = isTeams
+    ? [...teams]
+        .sort((a, b) => {
+          // In tournament mode, non-eliminated (champion) ranks first, then latest eliminated round, then score
+          if (isTournament) {
+            if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+            const roundDiff = (b.eliminatedRound || 99) - (a.eliminatedRound || 99);
+            if (roundDiff !== 0) return roundDiff;
+          }
+          return b.score - a.score;
+        })
+        .map((t) => {
+          const memberNames = players
+            .filter((p) => p.teamId === t.id)
+            .map((p) => p.name);
+          return {
+            id: t.id,
+            name: t.name,
+            score: t.score,
+            subtitle: memberNames.length > 0 ? memberNames.join(', ') : 'No players joined',
+          };
+        })
+    : [...players]
+        .sort((a, b) => {
+          if (isTournament) {
+            if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+            const roundDiff = (b.eliminatedRound || 99) - (a.eliminatedRound || 99);
+            if (roundDiff !== 0) return roundDiff;
+          }
+          return b.score - a.score;
+        })
+        .map((p) => ({
+          id: p.id,
+          name: getDisplayName(p),
+          score: p.score,
+        }));
 
-  const themeVariants = [
-    { variant: 'yellow', color: 'bg-kapoww-warning' },
-    { variant: 'blue', color: 'bg-kapoww-blue' },
-    { variant: 'purple', color: 'bg-kapoww-purple' },
-  ] as const;
+  const podium = sortedEntries.slice(0, 3);
+  const others = sortedEntries.slice(3);
 
   return (
-    <div className="relative min-h-[80vh] flex flex-col items-center pt-16 pb-32">
-      
-      {/* Background Decorations */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-30 sm:opacity-40">
-        <motion.img 
-          src="/assets/Coin.svg" 
-          animate={{ rotate: 360, y: [0, -100, 0] }}
-          transition={{ duration: 15, repeat: Infinity }}
-          className="absolute top-20 left-[-10%] sm:left-[10%] w-24 sm:w-32 opacity-40 sm:opacity-100"
-        />
-        <motion.img 
-          src="/assets/Star.svg" 
-          animate={{ scale: [1, 1.3, 1], rotate: [0, 45, 0] }}
-          transition={{ duration: 4, repeat: Infinity }}
-          className="absolute top-40 right-[-10%] sm:right-[15%] w-28 sm:w-40 opacity-40 sm:opacity-100"
-        />
-      </div>
-
+    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-4 sm:py-8 flex flex-col items-center gap-6 sm:gap-8">
+      {/* Header */}
       <motion.div
-        initial={{ y: -50, opacity: 0 }}
+        initial={{ y: -16, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
-        className="text-center mb-24 z-10"
+        className="text-center space-y-1"
       >
-        <h1 className="text-white/60 font-heading text-xl uppercase tracking-[0.6em] mb-4 drop-shadow-md">FINAL RESULTS</h1>
-        <div className="relative inline-block">
-          <motion.div
-            animate={{ scale: [1, 1.05, 1], rotate: [0, 2, -2, 0] }}
-            transition={{ duration: 3, repeat: Infinity }}
-          >
-             <h2 className="text-4xl sm:text-8xl lg:text-[10rem] font-heading text-white tracking-tighter italic drop-shadow-[0_15px_0_rgba(0,0,0,0.2)]">
-               VICTO<span className="text-kapoww-warning italic-none">RY!</span>
-             </h2>
-          </motion.div>
-
-        </div>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/25 font-heading text-[11px] text-kapoww-warning">
+          <Trophy size={14} weight="fill" />
+          {isTournament ? 'Tournament Final' : 'Final Results'}
+        </span>
+        <h2 className="text-3xl sm:text-6xl font-heading text-white drop-shadow-[0_6px_0_rgba(0,0,0,0.25)]">
+          Victory!
+        </h2>
       </motion.div>
 
-      {/* Podium Section */}
-      <div className="w-full max-w-6xl px-6 flex flex-col sm:flex-row items-end justify-center gap-8 mb-24 z-10">
+      {/* Podium */}
+      <div className="w-full grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
         {/* 2nd Place */}
         {podium[1] && (
           <motion.div
-            initial={{ opacity: 0, y: 100 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5 }}
-            className="flex-1 w-full sm:w-auto order-[2] sm:order-none"
+            transition={{ delay: 0.15 }}
+            className="order-2 sm:order-1"
           >
-            <div className="flex flex-col items-center">
-              <span className="font-heading text-4xl text-white/40 mb-6 italic">2ND</span>
-              <Card variant="blue" className="w-full text-center p-8 group">
-                <div className="w-20 h-20 bg-white/20 rounded-3xl mx-auto mb-6 flex items-center justify-center border-4 border-white shadow-heavy font-heading text-3xl transition-transform group-hover:scale-110 group-hover:rotate-6">
-                  {podium[1].name.charAt(0)}
-                </div>
-                <h3 className="text-xl sm:text-2xl font-heading text-white mb-2 break-words leading-tight">{getDisplayName(podium[1])}</h3>
-                <p className="font-heading text-xl text-kapoww-warning italic">{podium[1].score} PTS</p>
-              </Card>
-            </div>
+            <div className="text-center font-heading text-sm text-white/70 mb-1.5">2nd Place</div>
+            <Card variant="blue" innerClassName="text-center space-y-2 p-4 sm:p-5">
+              <div className="w-12 h-12 bg-black/25 rounded-2xl mx-auto flex items-center justify-center border-[3px] border-white font-heading text-xl text-white">
+                {podium[1].name.charAt(0).toUpperCase()}
+              </div>
+              <h3 className="text-lg sm:text-xl font-heading text-white break-words leading-tight">
+                {podium[1].name}
+              </h3>
+              {podium[1].subtitle && (
+                <p className="text-xs font-sans text-white/80 line-clamp-2">{podium[1].subtitle}</p>
+              )}
+              <p className="font-heading text-lg text-kapoww-warning">{podium[1].score} pts</p>
+            </Card>
           </motion.div>
         )}
 
         {/* 1st Place */}
         {podium[0] && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.8, y: 100 }}
+            initial={{ opacity: 0, scale: 0.94, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', damping: 15, delay: 0.8 }}
-            className="flex-1 w-full sm:w-auto sm:mb-8 order-first sm:order-none"
+            transition={{ delay: 0.05 }}
+            className="order-1 sm:order-2 sm:-mt-4"
           >
-            <div className="flex flex-col items-center">
-              <div className="relative mb-6">
-                 <motion.div
-                   animate={{ rotate: [0, 360] }}
-                   transition={{ duration: 10, repeat: Infinity, ease: 'linear' }}
-                   className="absolute inset-0 z-0"
-                 >
-                    <Star size={80} weight="fill" className="text-kapoww-warning opacity-30 blur-xl scale-150" />
-                 </motion.div>
-                 <span className="font-heading text-6xl text-kapoww-warning italic drop-shadow-[0_4px_0_white] relative z-10">1ST</span>
-              </div>
-              <Card variant="yellow" className="w-full text-center px-6 py-8 sm:p-12 border-[8px] bg-white group scale-105 shadow-[0_20px_0_0_#FFEA00]">
-                <div className="w-28 h-28 bg-kapoww-orange rounded-[2.5rem] mx-auto mb-8 flex items-center justify-center border-4 border-white shadow-heavy font-heading text-5xl text-white transition-transform group-hover:scale-110 group-hover:rotate-12">
-                   <Crown size={60} weight="fill" />
-                </div>
-                <h3 className="text-2xl sm:text-4xl font-heading text-kapoww-purple mb-3 italic break-words leading-tight">{getDisplayName(podium[0])}</h3>
-                <p className="font-heading text-4xl text-kapoww-orange italic drop-shadow-sm">{podium[0].score} PTS</p>
-              </Card>
+            <div className="text-center font-heading text-base text-kapoww-warning mb-1.5">
+              {isTournament ? 'Champion' : '1st Place'}
             </div>
+            <Card variant="yellow" innerClassName="text-center space-y-2.5 p-5 sm:p-6">
+              <div className="w-16 h-16 bg-kapoww-orange rounded-2xl mx-auto flex items-center justify-center border-[3px] border-white text-white shadow-[0_4px_0_0_rgba(0,0,0,0.25)]">
+                <Crown size={34} weight="fill" />
+              </div>
+              <h3 className="text-xl sm:text-2xl font-heading text-[#2E1065] break-words leading-tight">
+                {podium[0].name}
+              </h3>
+              {podium[0].subtitle && (
+                <p className="text-xs font-sans font-semibold text-[#2E1065]/80 line-clamp-2">
+                  {podium[0].subtitle}
+                </p>
+              )}
+              <p className="font-heading text-2xl text-kapoww-orange">{podium[0].score} pts</p>
+            </Card>
           </motion.div>
         )}
 
         {/* 3rd Place */}
         {podium[2] && (
           <motion.div
-            initial={{ opacity: 0, y: 100 }}
+            initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1 }}
-            className="flex-1 w-full sm:w-auto order-[3] sm:order-none"
+            transition={{ delay: 0.25 }}
+            className="order-3"
           >
-            <div className="flex flex-col items-center">
-              <span className="font-heading text-4xl text-white/20 mb-6 italic">3RD</span>
-              <Card variant="purple" className="w-full text-center p-8 group">
-                <div className="w-20 h-20 bg-white/20 rounded-3xl mx-auto mb-6 flex items-center justify-center border-4 border-white shadow-heavy font-heading text-3xl transition-transform group-hover:scale-110 group-hover:-rotate-6">
-                  {podium[2].name.charAt(0)}
-                </div>
-                <h3 className="text-xl sm:text-2xl font-heading text-white mb-2 break-words leading-tight">{getDisplayName(podium[2])}</h3>
-                <p className="font-heading text-xl text-kapoww-warning italic">{podium[2].score} PTS</p>
-              </Card>
-            </div>
+            <div className="text-center font-heading text-sm text-white/60 mb-1.5">3rd Place</div>
+            <Card variant="purple" innerClassName="text-center space-y-2 p-4 sm:p-5">
+              <div className="w-12 h-12 bg-black/25 rounded-2xl mx-auto flex items-center justify-center border-[3px] border-white font-heading text-xl text-white">
+                {podium[2].name.charAt(0).toUpperCase()}
+              </div>
+              <h3 className="text-lg sm:text-xl font-heading text-white break-words leading-tight">
+                {podium[2].name}
+              </h3>
+              {podium[2].subtitle && (
+                <p className="text-xs font-sans text-white/80 line-clamp-2">{podium[2].subtitle}</p>
+              )}
+              <p className="font-heading text-lg text-kapoww-warning">{podium[2].score} pts</p>
+            </Card>
           </motion.div>
         )}
       </div>
 
-      {/* Leaderboard Table (Others) */}
+      {/* Rest of the Leaderboard */}
       {others.length > 0 && (
-         <div className="w-full max-w-4xl px-6 mb-24 z-10">
-            <Card variant="dark" className="p-0 border-white/20 bg-black/30 backdrop-blur-md">
-               <div className="p-8 border-b-4 border-white/10 flex items-center gap-4">
-                  <ChartBar size={32} className="text-white/40" />
-                  <h3 className="font-heading text-2xl text-white italic uppercase tracking-widest">THE REST OF THE SQUAD</h3>
-               </div>
-               <div className="p-4 flex flex-col gap-3">
-                  {others.map((player, idx) => (
-                    <div key={player.id} className="flex items-center justify-between p-6 rounded-2xl bg-white/5 border-2 border-white/5 hover:border-white/10 transition-colors">
-                       <div className="flex items-center gap-6">
-                          <span className="font-heading text-2xl text-white/20">{idx + 4}</span>
-                          <span className="font-heading text-2xl text-white break-words">{getDisplayName(player)}</span>
-                       </div>
-                       <span className="font-heading text-2xl text-kapoww-warning italic">{player.score} PTS</span>
+        <div className="w-full">
+          <Card variant="dark" innerClassName="p-3.5 sm:p-5 space-y-3">
+            <div className="flex items-center gap-2 pb-2 border-b-2 border-white/10">
+              <ChartBar size={20} className="text-kapoww-warning" />
+              <h3 className="font-heading text-sm sm:text-base text-white">Full Standings</h3>
+            </div>
+            <div className="space-y-2">
+              {others.map((entry, idx) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-heading text-sm text-white/50 w-5 shrink-0">
+                      {idx + 4}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-sans font-bold text-sm text-white truncate">
+                        {entry.name}
+                      </p>
+                      {entry.subtitle && (
+                        <p className="text-[11px] font-sans text-white/60 truncate">
+                          {entry.subtitle}
+                        </p>
+                      )}
                     </div>
-                  ))}
-               </div>
-            </Card>
-         </div>
+                  </div>
+                  <span className="font-heading text-sm text-kapoww-warning shrink-0">
+                    {entry.score} pts
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* Action Buttons */}
-      <div className="max-w-4xl w-full px-6 flex flex-col sm:flex-row gap-8 z-20">
-         {currentPlayer?.isHost && (
-           <Button 
-             fullWidth 
-             size="lg" 
-             variant="success" 
-             onClick={playRematch}
-             className="flex items-center justify-center gap-4"
-           >
-             <Repeat size={32} weight="bold" /> REMATCH!
-           </Button>
-         )}
-         <Button 
-           fullWidth 
-           size="lg" 
-           variant="outline" 
-           onClick={() => {
-             resetGame();
-             window.location.href = '/';
-           }}
-           className="flex items-center justify-center gap-4"
-         >
-           <House size={32} weight="bold" /> HOME
-         </Button>
+      <div className="w-full max-w-md flex flex-col sm:flex-row gap-3">
+        {currentPlayer?.isHost && (
+          <Button fullWidth size="md" variant="success" onClick={playRematch}>
+            <Repeat size={20} weight="bold" />
+            Rematch
+          </Button>
+        )}
+        <Button
+          fullWidth
+          size="md"
+          variant="outline"
+          onClick={() => {
+            resetGame();
+            window.location.href = '/';
+          }}
+        >
+          <House size={20} weight="bold" />
+          Home
+        </Button>
       </div>
-
     </div>
   );
 };

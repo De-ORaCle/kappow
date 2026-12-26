@@ -1,23 +1,62 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useParams } from 'react-router-dom';
-import { Users, Crown, RocketLaunch, ShareNetwork, PlayCircle, Sparkle, User, ArrowLeft } from '@phosphor-icons/react';
-import Card from '../components/Card';
+import {
+  Users,
+  Crown,
+  ShareNetwork,
+  ArrowLeft,
+  SlidersHorizontal,
+  Trophy,
+  Lightning,
+  Check,
+  User,
+  DiceFive,
+  Key,
+  X,
+  Info,
+} from '@phosphor-icons/react';
+import Card, { CardVariant } from '../components/Card';
 import Button from '../components/Button';
+import GameSettingsModal from '../components/GameSettingsModal';
 import { useGame } from '../contexts/GameContext';
-
 import { getRandomName } from '../utils/nameGenerator';
+import { getTournamentRoundPlan } from '../utils/gameLogic';
+import { GameSettings } from '../types';
 
 const LobbyView: React.FC = () => {
   const { code } = useParams();
-  const { gameCode, players, currentPlayer, startGame, joinGame, sessionId, syncWithRoom, resetGame } = useGame();
+  const {
+    gameCode,
+    players,
+    currentPlayer,
+    settings,
+    teams,
+    canClaimHost,
+    startGame,
+    joinGame,
+    claimHost,
+    updateSettings,
+    selectTeam,
+    sessionId,
+    syncWithRoom,
+    resetGame,
+  } = useGame();
+
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showClaimHostModal, setShowClaimHostModal] = useState(false);
+  const [hostClaimInput, setHostClaimInput] = useState('');
+  const [claimHostError, setClaimHostError] = useState<string | null>(null);
+  const [isClaimingHost, setIsClaimingHost] = useState(false);
+  const [isUpdatingSettings, setIsUpdatingSettings] = useState(false);
   const [playerName, setPlayerName] = useState(sessionStorage.getItem('kapoww_player_name') || '');
   const [isJoining, setIsJoining] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const getDisplayName = (player: typeof players[0]) => {
+  const getDisplayName = (player: (typeof players)[0]) => {
     if (player.id === currentPlayer?.id && !player.isHost) {
-      return `${player.name} (YOU)`;
+      return `${player.name} (You)`;
     }
     return player.name;
   };
@@ -37,214 +76,453 @@ const LobbyView: React.FC = () => {
   }, [currentPlayer, code]);
 
   const handleJoin = async () => {
-    if (!code) return;
+    if (!code || isJoining) return;
     setIsJoining(true);
-    const finalName = await joinGame(code, playerName.trim());
-    
-    if (finalName && finalName.toLowerCase() !== playerName.trim().toLowerCase() && playerName.trim() !== "") {
-      alert(`Name taken! You've been dubbed: ${finalName}`);
+    const result = await joinGame(code, playerName.trim());
+    if (
+      result.success &&
+      result.name &&
+      playerName.trim() !== '' &&
+      result.name.toLowerCase() !== playerName.trim().toLowerCase()
+    ) {
+      alert(`Name taken! You joined as: ${result.name}`);
     }
-    
     setIsJoining(false);
     setShowJoinModal(false);
   };
 
-  const generateRandomName = () => {
-    setPlayerName(getRandomName());
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
-  const formattedCode = (code || gameCode);
+  const handleSaveSettings = async (next: GameSettings) => {
+    setIsUpdatingSettings(true);
+    try {
+      await updateSettings(next);
+      setShowSettingsModal(false);
+    } finally {
+      setIsUpdatingSettings(false);
+    }
+  };
 
-  const teamVariants = [
-    { variant: 'orange', color: 'bg-kapoww-orange' },
-    { variant: 'blue', color: 'bg-kapoww-blue' },
-    { variant: 'purple', color: 'bg-kapoww-purple' },
-    { variant: 'green', color: 'bg-kapoww-green' },
-    { variant: 'yellow', color: 'bg-kapoww-warning' },
-    { variant: 'pink', color: 'bg-kapoww-pink' },
-  ] as const;
+  const handleClaimHostSubmit = async () => {
+    if (!hostClaimInput.trim() || isClaimingHost) return;
+    setIsClaimingHost(true);
+    setClaimHostError(null);
+    try {
+      const result = await claimHost(hostClaimInput.trim());
+      if (!result.success) {
+        setClaimHostError(result.error || 'Invalid host code.');
+        return;
+      }
+      setHostClaimInput('');
+      setShowClaimHostModal(false);
+    } finally {
+      setIsClaimingHost(false);
+    }
+  };
+
+  const formattedCode = (code || gameCode || '').toUpperCase();
+
+  const activeCompetitorCount =
+    settings.playFormat === 'teams' ? teams.length : players.length;
+
+  const tournamentPlan =
+    settings.mode === 'tournament' ? getTournamentRoundPlan(activeCompetitorCount) : [];
+
+  const categorySummary = settings.categories.includes('All')
+    ? 'Random Mix'
+    : settings.categories.length === 1
+    ? settings.categories[0]
+    : `${settings.categories.length} Topics`;
+
+  const playerVariants: CardVariant[] = ['orange', 'blue', 'purple', 'green', 'pink'];
 
   return (
-    <div className="relative min-h-[80vh] flex flex-col items-center justify-start p-6 pt-12 overflow-hidden">
-      
-      {/* Background Decorations */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-30">
-        <motion.img 
-          src="/assets/Star.svg" 
-          animate={{ rotate: -360 }}
-          transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-          className="absolute top-1/4 right-[5%] w-48 opacity-20"
-        />
-        <motion.img 
-          src="/assets/Coin.svg" 
-          animate={{ y: [0, 20, 0] }}
-          transition={{ duration: 4, repeat: Infinity }}
-          className="absolute top-40 left-[8%] w-32 opacity-20"
-        />
-      </div>
+    <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6 flex flex-col gap-5 sm:gap-6 pb-24">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={() => {
+            resetGame();
+            window.location.href = '/';
+          }}
+        >
+          <ArrowLeft size={14} weight="bold" />
+          Leave
+        </Button>
 
-      {/* Top Nav Control */}
-      <div className="w-full max-w-6xl flex justify-between items-center mb-16 z-20">
-          <Button variant="outline" size="sm" onClick={() => { resetGame(); window.location.href = '/'; }}>
-             <ArrowLeft weight="bold" /> LEAVE
-          </Button>
-          <div className="bg-white px-6 py-2 rounded-full border-4 border-white shadow-heavy text-kapoww-purple font-heading text-xs tracking-[0.3em] uppercase italic">
-            LOBBY LIVE
-          </div>
-      </div>
-
-      {/* Room Identity Section */}
-      <motion.div
-        initial={{ y: -50, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        className="text-center z-10 mb-20"
-      >
-        <h1 className="text-white/60 font-heading text-xl uppercase tracking-[0.4em] mb-4 drop-shadow-md">ROOM CODE</h1>
-        <Card variant="blue" className="px-4 py-6 sm:px-16 sm:py-10 relative">
-           <motion.h2 
-             initial={{ scale: 0.8 }}
-             animate={{ scale: 1 }}
-             className={`font-heading text-white tracking-[0.1em] flex gap-8 items-center justify-center drop-shadow-2xl italic break-all ${formattedCode.length > 6 ? 'text-4xl sm:text-7xl md:text-9xl' : 'text-5xl sm:text-8xl md:text-9xl'}`}
-           >
-             {formattedCode}
-           </motion.h2>
-           <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-[80%] h-2 bg-kapoww-warning shadow-heavy" />
-        </Card>
-        
-        <div className="mt-12 flex items-center justify-center gap-8">
-           <Button variant="outline" size="sm" className="group" onClick={() => {
-              navigator.clipboard.writeText(window.location.href);
-              alert("Link copied!");
-           }}>
-              <ShareNetwork size={20} weight="bold" /> COPY LINK
-           </Button>
-           <div className="flex items-center gap-4 font-heading text-3xl text-white">
-              <Users size={32} weight="fill" className="text-kapoww-warning" />
-              {players.length}
-           </div>
-        </div>
-      </motion.div>
-
-      {/* Players Collection */}
-      <div className="w-full max-w-6xl z-10 mb-20">
-        <div className="flex flex-col sm:flex-row items-center justify-between mb-12 gap-8">
-          <h3 className="text-4xl font-heading text-white italic drop-shadow-lg">THE PACK</h3>
-          {currentPlayer?.isHost && (
-            <motion.div
-              animate={{ scale: [1, 1.05, 1] }}
-              transition={{ duration: 2, repeat: Infinity }}
-              className="w-full sm:w-auto"
+        <div className="flex items-center gap-2">
+          {canClaimHost && currentPlayer && !currentPlayer.isHost && (
+            <Button
+              variant="primary"
+              size="xs"
+              onClick={() => {
+                setClaimHostError(null);
+                setShowClaimHostModal(true);
+              }}
             >
-              <Button onClick={startGame} size="lg" variant="success" className="w-full sm:w-auto px-16 shadow-heavy">
-                LET'S RUMBLE!
-              </Button>
-            </motion.div>
+              <Crown size={14} weight="fill" />
+              Claim Host
+            </Button>
           )}
+          <span className="px-3 py-1 rounded-full bg-white text-[#5B1F91] font-heading text-[11px] shadow-[0_3px_0_0_rgba(0,0,0,0.25)]">
+            {players.length} {players.length === 1 ? 'Player' : 'Players'}
+          </span>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-8">
-          <AnimatePresence mode="popLayout">
-            {players.map((player, idx) => {
-              const theme = teamVariants[idx % teamVariants.length];
+      {/* Room Code + Settings Overview */}
+      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+        {/* Room Code Card */}
+        <Card variant="blue" className="md:col-span-2" innerClassName="flex flex-col items-center justify-center text-center gap-3">
+          <span className="font-heading text-[11px] text-white/85 tracking-widest">
+            Room Code
+          </span>
+          <h2 className="font-heading text-3xl sm:text-5xl text-white tracking-[0.12em] drop-shadow-[0_4px_0_rgba(0,0,0,0.25)] break-all">
+            {formattedCode}
+          </h2>
+          <Button variant="outline" size="xs" onClick={handleCopyLink}>
+            {copied ? <Check size={14} weight="bold" /> : <ShareNetwork size={14} weight="bold" />}
+            {copied ? 'Copied!' : 'Copy Link'}
+          </Button>
+        </Card>
+
+        {/* Settings Card */}
+        <Card variant="purple" className="md:col-span-3" innerClassName="flex flex-col justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {settings.mode === 'tournament' ? (
+                <Trophy size={20} weight="fill" className="text-kapoww-warning shrink-0" />
+              ) : (
+                <Lightning size={20} weight="fill" className="text-kapoww-warning shrink-0" />
+              )}
+              <h3 className="font-heading text-base sm:text-xl text-white">
+                {settings.mode === 'tournament' ? 'Tournament Mode' : 'Quiz Mode'}
+              </h3>
+            </div>
+
+            {currentPlayer?.isHost && (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setShowSettingsModal(true)}
+                className="shrink-0"
+              >
+                <SlidersHorizontal size={14} weight="bold" />
+                Settings
+              </Button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 sm:gap-2">
+            <span className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/20 text-xs font-sans font-bold text-white">
+              {settings.playFormat === 'teams' ? `${settings.teamCount} Teams` : 'Solo'}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/20 text-xs font-sans font-bold text-white">
+              {categorySummary}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/20 text-xs font-sans font-bold text-white">
+              {settings.questionCount} Qs{settings.mode === 'tournament' ? ' / round' : ''}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/20 text-xs font-sans font-bold text-white">
+              {settings.timeLimit}s timer
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-black/30 border border-white/20 text-xs font-sans font-bold text-white capitalize">
+              {settings.difficulty === 'all' ? 'Any difficulty' : settings.difficulty}
+            </span>
+          </div>
+
+          {settings.mode === 'tournament' && tournamentPlan.length > 0 && (
+            <div className="text-xs font-sans font-semibold text-kapoww-warning bg-black/25 px-3 py-2 rounded-xl border border-white/15">
+              Bracket ({tournamentPlan.length} {tournamentPlan.length === 1 ? 'round' : 'rounds'}):{' '}
+              {tournamentPlan.map((s) => `${s.name} (${s.startCount}→${s.advanceCount})`).join(' • ')}
+            </div>
+          )}
+
+          {currentPlayer?.isHost && (
+            <Button onClick={startGame} size="md" variant="success" fullWidth>
+              Start Game
+            </Button>
+          )}
+        </Card>
+      </div>
+
+      {/* Team Picker (when Teams format is active) */}
+      {settings.playFormat === 'teams' ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xl sm:text-2xl font-heading text-white">Pick Your Team</h3>
+            <span className="text-xs font-sans font-semibold text-white/80">
+              Tap a team to join or switch
+            </span>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 ${
+              teams.length === 2 || teams.length === 4 ? '' : 'lg:grid-cols-3'
+            }`}
+          >
+            {teams.map((team) => {
+              const members = players.filter((p) => p.teamId === team.id);
+              const isMyTeam = currentPlayer?.teamId === team.id;
+              const isYellow = team.color === 'yellow';
               return (
+                <button
+                  key={team.id}
+                  type="button"
+                  onClick={() => selectTeam(team.id)}
+                  className="text-left cursor-pointer focus:outline-none"
+                >
+                  <Card
+                    variant={team.color}
+                    className={`h-full transition-transform ${
+                      isMyTeam ? 'ring-4 ring-white scale-[1.01]' : 'opacity-95 hover:opacity-100'
+                    }`}
+                    innerClassName="flex flex-col gap-2.5 p-3.5 sm:p-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`font-heading text-base sm:text-lg truncate ${
+                          isYellow ? 'text-[#2E1065]' : 'text-white'
+                        }`}
+                      >
+                        {team.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-heading text-[11px] shrink-0 ${
+                          isMyTeam
+                            ? 'bg-white text-[#2E1065]'
+                            : isYellow
+                            ? 'bg-[#2E1065]/15 text-[#2E1065]'
+                            : 'bg-black/25 text-white'
+                        }`}
+                      >
+                        {isMyTeam ? 'Your Team' : `${members.length}`}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5 min-h-[28px]">
+                      {members.length === 0 ? (
+                        <span
+                          className={`text-xs font-sans font-semibold ${
+                            isYellow ? 'text-[#2E1065]/60' : 'text-white/70'
+                          }`}
+                        >
+                          No players yet — tap to join
+                        </span>
+                      ) : (
+                        members.map((m) => (
+                          <span
+                            key={m.id}
+                            className={`px-2 py-1 rounded-lg text-xs font-sans font-bold flex items-center gap-1 ${
+                              isYellow
+                                ? 'bg-white/80 text-[#2E1065]'
+                                : 'bg-black/25 text-white'
+                            }`}
+                          >
+                            {m.isHost && <Crown size={12} weight="fill" className="text-kapoww-warning" />}
+                            {getDisplayName(m)}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </Card>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        /* Solo Players Grid */
+        <div className="space-y-3">
+          <h3 className="text-xl sm:text-2xl font-heading text-white">Players</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <AnimatePresence mode="popLayout">
+              {players.map((player, idx) => (
                 <motion.div
                   key={player.id}
                   layout
-                  initial={{ opacity: 0, scale: 0.5, y: 30 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.5 }}
-                  whileHover={{ y: -10, rotate: idx % 2 === 0 ? 2 : -2 }}
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
                 >
-                  <Card 
-                    variant={theme.variant as any} 
-                    className="h-auto py-6 px-4 sm:p-5 group overflow-hidden"
+                  <Card
+                    variant={playerVariants[idx % playerVariants.length]}
+                    innerClassName="p-3.5 sm:p-4 flex items-center gap-3"
                   >
-                    <div className="flex flex-col items-center justify-center min-h-full w-full">
-                      <div className={`
-                        w-16 h-16 rounded-3xl flex items-center justify-center text-3xl font-heading mb-4 border-4 border-white shadow-heavy transition-all group-hover:scale-110 group-hover:rotate-6
-                        ${player.isHost ? 'bg-kapoww-orange text-white' : 'bg-white/20 text-white'}
-                      `}>
-                        {player.isHost ? <Crown size={32} weight="fill" /> : player.name.charAt(0)}
-                      </div>
-                      <p className="text-base font-heading text-white tracking-tight leading-tight w-full text-center drop-shadow-md line-clamp-2 break-words whitespace-normal">
-                        {getDisplayName(player).trim()}
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center font-heading text-lg border-[3px] border-white shrink-0 ${
+                        player.isHost ? 'bg-kapoww-warning text-slate-950' : 'bg-black/25 text-white'
+                      }`}
+                    >
+                      {player.isHost ? <Crown size={20} weight="fill" /> : player.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-sans font-bold text-sm sm:text-base text-white truncate">
+                        {getDisplayName(player)}
                       </p>
-                      <p className="font-heading text-[10px] uppercase tracking-[0.2em] text-white/50 mt-2">
-                        {player.isHost ? 'CAPTAIN' : 'CHALLENGER'}
+                      <p className="font-heading text-[10px] text-white/75 tracking-wider">
+                        {player.isHost ? 'Host' : 'Player'}
                       </p>
                     </div>
                   </Card>
                 </motion.div>
-              );
-            })}
-          </AnimatePresence>
-          
-          {players.length < 12 && (
-            <div className="h-64 border-8 border-dashed border-white/10 rounded-[3rem] flex flex-col items-center justify-center gap-4 text-white/20">
-               <Users size={60} weight="bold" />
-               <span className="font-heading text-xs uppercase tracking-widest italic opacity-50">Waiting...</span>
-            </div>
-          )}
-        </div>
-      </div>
+              ))}
+            </AnimatePresence>
 
-      {/* Join Modal */}
+            {players.length < 2 && (
+              <div className="rounded-2xl border-[3px] border-dashed border-white/25 p-4 flex items-center justify-center gap-2 text-white/60">
+                <Users size={20} weight="bold" />
+                <span className="font-sans font-semibold text-xs sm:text-sm">
+                  Waiting for more players...
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Waiting Banner for Non-Hosts */}
+      {!currentPlayer?.isHost && currentPlayer && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-sm z-40 bg-kapoww-warning text-[#2E1065] border-[3px] border-white px-4 py-3 rounded-2xl shadow-[0_6px_0_0_rgba(0,0,0,0.3)] flex items-center justify-center gap-2.5">
+          <span className="w-2.5 h-2.5 bg-[#2E1065] rounded-full animate-pulse shrink-0" />
+          <p className="font-heading text-xs sm:text-sm">
+            {canClaimHost ? 'Waiting for a host to claim room...' : 'Waiting for host to start...'}
+          </p>
+        </div>
+      )}
+
+      {/* Claim Host Modal */}
+      <AnimatePresence>
+        {showClaimHostModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] flex items-center justify-center p-3 bg-black/75 backdrop-blur-sm"
+            onClick={() => setShowClaimHostModal(false)}
+          >
+            <div className="w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+              <Card variant="purple" innerClassName="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Key size={20} weight="fill" className="text-kapoww-warning" />
+                    <h2 className="text-lg sm:text-xl font-heading text-white">Claim Host</h2>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={() => setShowClaimHostModal(false)}
+                    className="w-8 h-8 rounded-xl bg-kapoww-orange text-white border-[3px] border-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X size={16} weight="bold" />
+                  </button>
+                </div>
+
+                <p className="text-xs sm:text-sm font-sans text-white/85">
+                  Enter the event host code to take control of this room. Only one person can claim host.
+                </p>
+
+                <input
+                  id="host-claim-code-input"
+                  name="hostClaimCode"
+                  type="text"
+                  placeholder="ENTER HOST CODE"
+                  value={hostClaimInput}
+                  onChange={(e) => setHostClaimInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => e.key === 'Enter' && handleClaimHostSubmit()}
+                  className="w-full bg-black/30 border-[3px] border-white/35 rounded-xl px-3 py-3 text-center font-heading text-lg tracking-[0.12em] text-white focus:outline-none focus:border-white placeholder:text-white/45"
+                />
+
+                {claimHostError && (
+                  <div className="bg-red-950/70 border-2 border-red-300 text-white px-3 py-2 rounded-xl font-sans font-bold text-xs flex items-center justify-center gap-1.5">
+                    <Info size={16} weight="fill" className="shrink-0 text-red-300" />
+                    <span>{claimHostError}</span>
+                  </div>
+                )}
+
+                <Button
+                  variant="success"
+                  fullWidth
+                  size="md"
+                  disabled={!hostClaimInput.trim() || isClaimingHost}
+                  onClick={handleClaimHostSubmit}
+                >
+                  {isClaimingHost ? 'Claiming...' : 'Confirm & Claim Host'}
+                </Button>
+              </Card>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Direct Link Join Modal */}
       <AnimatePresence>
         {showJoinModal && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] flex items-center justify-center p-6 bg-kapoww-purple/95 backdrop-blur-xl"
+            className="fixed inset-0 z-[200] flex items-center justify-center p-3 bg-black/75 backdrop-blur-sm"
           >
-            <motion.div
-              initial={{ scale: 0.8, y: 100 }}
-              animate={{ scale: 1, y: 0 }}
-              className="w-full max-w-2xl px-4"
-            >
-              <Card variant="blue" className="py-10 px-8 text-center group">
-                <div className="w-20 h-20 sm:w-24 sm:h-24 bg-kapoww-blue-dark text-white rounded-[2.5rem] border-4 border-white shadow-heavy flex items-center justify-center mx-auto mb-8 rotate-6 transition-transform group-hover:rotate-0">
-                  <User className="w-10 h-10 sm:w-12 sm:h-12" weight="fill" />
+            <div className="w-full max-w-md">
+              <Card variant="blue" innerClassName="text-center space-y-4">
+                <div className="w-14 h-14 bg-kapoww-blue-dark text-white rounded-2xl border-[3px] border-white flex items-center justify-center mx-auto">
+                  <User size={28} weight="fill" />
                 </div>
-                <h2 className="text-4xl sm:text-5xl font-heading text-white italic mb-6 drop-shadow-lg">PICK YOUR <span className="text-kapoww-warning italic-none">NAME!</span></h2>
-                
-                <div className="flex gap-4 mb-8 px-4 sm:px-12">
+                <h2 className="text-2xl sm:text-3xl font-heading text-white">Pick Your Name</h2>
+                <div className="flex gap-2">
                   <input
+                    id="lobby-player-name"
+                    name="playerName"
                     type="text"
-                    placeholder="ENTER YOUR NAME..."
+                    maxLength={24}
+                    placeholder="Nickname"
                     value={playerName}
                     onChange={(e) => setPlayerName(e.target.value)}
-                    className="flex-1 bg-white/10 border-4 border-white/30 rounded-2xl px-6 py-5 font-heading text-2xl text-white focus:border-white focus:bg-white/20 transition-all text-center uppercase placeholder:text-white/40 shadow-inner"
+                    onKeyDown={(e) => e.key === 'Enter' && playerName.trim() && handleJoin()}
+                    className="flex-1 min-w-0 bg-black/25 border-[3px] border-white/40 rounded-xl px-3 py-3 font-sans font-bold text-base text-white focus:outline-none focus:border-white placeholder:text-white/50"
                   />
+                  <Button
+                    onClick={() => setPlayerName(getRandomName())}
+                    variant="pink"
+                    size="xs"
+                    aria-label="Randomize name"
+                    className="w-12 h-12 p-0 shrink-0 rounded-xl"
+                  >
+                    <DiceFive size={22} weight="fill" />
+                  </Button>
                 </div>
-
-                <div className="px-4 sm:px-12 flex flex-col gap-4">
-                   <Button onClick={handleJoin} variant="success" fullWidth size="lg" disabled={isJoining || !playerName.trim()}>
-                     {isJoining ? 'PREPARING...' : "LFG!"}
-                   </Button>
-                   <Button onClick={generateRandomName} variant="outline" fullWidth size="md" className="opacity-70 hover:opacity-100">
-                      RANDOMIZE
-                   </Button>
-                </div>
+                <Button
+                  onClick={handleJoin}
+                  variant="success"
+                  fullWidth
+                  size="md"
+                  disabled={isJoining || !playerName.trim()}
+                >
+                  {isJoining ? 'Joining...' : 'Join Lobby'}
+                </Button>
               </Card>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {!currentPlayer?.isHost && currentPlayer && (
-        <motion.div 
-          initial={{ opacity: 0, y: 50 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="fixed bottom-12 left-1/2 -translate-x-1/2 w-[90%] max-w-md z-40 bg-kapoww-warning text-black border-4 border-white px-6 py-4 sm:px-16 sm:py-6 rounded-[3rem] shadow-heavy"
-        >
-          <div className="flex items-center justify-center gap-4 sm:gap-6">
-             <div className="w-4 h-4 sm:w-5 sm:h-5 bg-black rounded-full animate-ping shrink-0" />
-             <p className="font-heading italic text-lg sm:text-2xl tracking-tight uppercase text-center">HOST STARTING SOON...</p>
-          </div>
-        </motion.div>
-      )}
-
+      {/* Host Edit Settings Modal */}
+      <GameSettingsModal
+        isOpen={showSettingsModal}
+        initialSettings={settings}
+        title="Edit Lobby Settings"
+        submitLabel="Save Settings"
+        isSubmitting={isUpdatingSettings}
+        onClose={() => setShowSettingsModal(false)}
+        onSubmit={handleSaveSettings}
+      />
     </div>
   );
 };

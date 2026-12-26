@@ -1,50 +1,107 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Lightning, SpeakerHigh, SpeakerSlash, HourglassMedium } from '@phosphor-icons/react';
+import { useParams } from 'react-router-dom';
+import {
+  Lightning,
+  SpeakerHigh,
+  SpeakerSlash,
+  HourglassMedium,
+  Question as QuestionIcon,
+  Trophy,
+  Eye,
+  CheckCircle,
+  XCircle,
+  UsersThree,
+  ArrowRight,
+} from '@phosphor-icons/react';
 import { useGame } from '../contexts/GameContext';
 import { useSoundSettings } from '../contexts/SoundContext';
 import { useSound } from '../hooks/useSound';
 import ChoiceButton from '../components/ChoiceButton';
 import Card from '../components/Card';
+import Button from '../components/Button';
 
 const GameView: React.FC = () => {
+  const { code } = useParams();
   const [showFeedback, setShowFeedback] = useState(false);
-  const { 
-    questions, currentQuestionIndex, submitAnswer, timeLeft, setTimeLeft,
-    selectedAnswer, isCorrect, pointsEarned, currentPlayer, nextQuestion, players
+  const [teamRevealPhase, setTeamRevealPhase] = useState(false);
+  const [isAdvancingRound, setIsAdvancingRound] = useState(false);
+
+  const {
+    sessionId,
+    syncWithRoom,
+    status,
+    questions,
+    currentQuestionIndex,
+    submitAnswer,
+    resolveCurrentTeamQuestion,
+    timeLeft,
+    setTimeLeft,
+    selectedAnswer,
+    isCorrect,
+    pointsEarned,
+    currentPlayer,
+    nextQuestion,
+    startNextRound,
+    players,
+    teams,
+    settings,
+    tournamentState,
+    currentVotes,
+    isEliminated,
   } = useGame();
-  
+
   const { isSoundEnabled, toggleSound } = useSoundSettings();
   const { playSound } = useSound();
 
   const question = questions[currentQuestionIndex];
   const questionNumber = currentQuestionIndex + 1;
   const totalQuestions = questions.length;
+  const isTeams = settings.playFormat === 'teams';
+  const isTournament = settings.mode === 'tournament';
 
-  const getDisplayName = (player: typeof players[0]) => {
+  const myTeam = isTeams && currentPlayer?.teamId
+    ? teams.find((t) => t.id === currentPlayer.teamId) || null
+    : null;
+
+  useEffect(() => {
+    if (code && !sessionId) {
+      syncWithRoom(code);
+    }
+  }, [code, sessionId, syncWithRoom]);
+
+  const getDisplayName = (player: (typeof players)[0]) => {
     if (currentPlayer && player.id === currentPlayer.id && !player.isHost) {
-      return `${player.name} (YOU)`;
+      return `${player.name} (You)`;
     }
     return player.name;
   };
 
-  const hasAutoProgressed = React.useRef(false);
-  const hasTimerStarted = React.useRef(false);
+  const hasAutoProgressed = useRef(false);
+  const hasTimerStarted = useRef(false);
+  const hasShownFeedback = useRef(false);
+  const hasResolvedTeamQ = useRef(false);
 
   useEffect(() => {
     hasAutoProgressed.current = false;
     hasTimerStarted.current = false;
-  }, [currentQuestionIndex]);
+    hasShownFeedback.current = false;
+    hasResolvedTeamQ.current = false;
+    setTeamRevealPhase(false);
+    setShowFeedback(false);
+  }, [currentQuestionIndex, tournamentState?.currentRound, status]);
 
+  // Countdown Timer (only while playing)
   useEffect(() => {
+    if (status !== 'playing' || !question) return;
     let lastTime = Date.now();
     const timer = setInterval(() => {
       hasTimerStarted.current = true;
       const now = Date.now();
       const delta = (now - lastTime) / 1000;
       lastTime = now;
-      
-      setTimeLeft(prev => {
+
+      setTimeLeft((prev) => {
         const next = prev - delta;
         if (next <= 0) {
           clearInterval(timer);
@@ -54,166 +111,472 @@ const GameView: React.FC = () => {
       });
     }, 100);
     return () => clearInterval(timer);
-  }, [currentQuestionIndex, setTimeLeft]);
+  }, [currentQuestionIndex, status, question, setTimeLeft]);
 
-
-  // Host-only auto-progression
+  // Team mode resolution + Host auto-progression
   useEffect(() => {
-    if (timeLeft === 0 && currentPlayer?.isHost && !hasAutoProgressed.current && hasTimerStarted.current) {
+    if (status !== 'playing' || !question) return;
+    if (timeLeft !== 0 || !hasTimerStarted.current) return;
+
+    if (isTeams) {
+      setTeamRevealPhase(true);
+      if (currentPlayer?.isHost && !hasResolvedTeamQ.current) {
+        hasResolvedTeamQ.current = true;
+        resolveCurrentTeamQuestion().then(() => {
+          setTimeout(() => {
+            if (!hasAutoProgressed.current) {
+              hasAutoProgressed.current = true;
+              nextQuestion();
+            }
+          }, 4200);
+        });
+      }
+    } else if (currentPlayer?.isHost && !hasAutoProgressed.current) {
       hasAutoProgressed.current = true;
       nextQuestion();
     }
-  }, [timeLeft, currentPlayer?.isHost, nextQuestion]);
+  }, [
+    timeLeft,
+    status,
+    question,
+    isTeams,
+    currentPlayer?.isHost,
+    resolveCurrentTeamQuestion,
+    nextQuestion,
+  ]);
 
+  // Solo audio feedback
   useEffect(() => {
+    if (isTeams) return;
     if (isCorrect === true) {
-      if (timeLeft > (question?.timeLimit || 0) * 0.8) playSound('perfect');
+      if (timeLeft > (question?.timeLimit || 20) * 0.8) playSound('perfect');
       else playSound('correct');
     } else if (isCorrect === false) {
       playSound('bad');
     }
-  }, [isCorrect, playSound, timeLeft, question?.timeLimit]);
+  }, [isCorrect, isTeams, playSound, timeLeft, question?.timeLimit]);
 
-  const hasShownFeedback = React.useRef(false);
-
-  // Reset feedback state when a new question starts
+  // Solo feedback overlay
   useEffect(() => {
-    hasShownFeedback.current = false;
-    if (isCorrect === null && selectedAnswer === null) {
-      setShowFeedback(false);
-    }
-  }, [currentQuestionIndex, isCorrect, selectedAnswer]);
-
-  // Trigger feedback overlay when state changes (exactly once per question)
-  useEffect(() => {
+    if (isTeams || status !== 'playing' || isEliminated) return;
     if (!hasShownFeedback.current) {
       if (isCorrect !== null || (timeLeft === 0 && selectedAnswer === null && hasTimerStarted.current)) {
         hasShownFeedback.current = true;
         setShowFeedback(true);
-        const timer = setTimeout(() => {
-          setShowFeedback(false);
-        }, 3000);
+        const timer = setTimeout(() => setShowFeedback(false), 2400);
         return () => clearTimeout(timer);
       }
     }
-  }, [isCorrect, timeLeft === 0, selectedAnswer]);
+  }, [isTeams, status, isEliminated, isCorrect, timeLeft, selectedAnswer]);
 
+  // =========================================================================
+  // TOURNAMENT ROUND RESULTS / ELIMINATION SCREEN
+  // =========================================================================
+  if (status === 'round_results' && tournamentState) {
+    const nextStep = tournamentState.plan[tournamentState.currentRound];
+    const advancedIds = new Set(tournamentState.advancedIdsThisRound || []);
+    const eliminatedIds = new Set(tournamentState.eliminatedIdsThisRound || []);
 
+    const rankedList = isTeams
+      ? [...teams].sort((a, b) => b.roundScore - a.roundScore || b.score - a.score)
+      : [...players].sort((a, b) => b.roundScore - a.roundScore || b.score - a.score);
 
-  if (!question) {
     return (
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-kapoww-purple">
-        <motion.div 
-          initial={{ scale: 0.8, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="text-center"
-        >
-          <div className="w-32 h-32 md:w-48 md:h-48 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-12 animate-pulse border-8 border-white/20">
-             <Lightning className="text-kapoww-warning w-16 h-16 md:w-20 md:h-20" weight="fill" />
+      <div className="w-full max-w-3xl mx-auto px-3 sm:px-6 py-6 flex flex-col gap-5 flex-1 justify-center">
+        <Card variant="purple" innerClassName="space-y-4">
+          <div className="text-center space-y-1">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-kapoww-warning text-[#2E1065] font-heading text-xs">
+              <Trophy size={14} weight="fill" />
+              Round {tournamentState.currentRound} of {tournamentState.totalRounds}
+            </span>
+            <h2 className="text-2xl sm:text-4xl font-heading text-white pt-1">
+              {tournamentState.roundName} Complete
+            </h2>
+            {nextStep && (
+              <p className="text-xs sm:text-sm font-sans font-semibold text-white/80">
+                Up next: <span className="text-kapoww-warning">{nextStep.name}</span> ({nextStep.startCount} &rarr; {nextStep.advanceCount})
+              </p>
+            )}
           </div>
-          <h2 className="text-6xl md:text-8xl font-heading text-white italic italic-none drop-shadow-heavy animate-bounce">
-            GET <span className="text-kapoww-warning">READY!</span>
-          </h2>
-          <p className="font-heading text-white/40 text-2xl uppercase tracking-[0.5em] mt-8">Synchronizing the squad...</p>
-        </motion.div>
+
+          <div className="space-y-2">
+            {rankedList.map((entry, idx) => {
+              const isAdvanced = advancedIds.has(entry.id);
+              const isElimThisRound = eliminatedIds.has(entry.id);
+              const wasElimEarlier = entry.eliminated && !isElimThisRound;
+              return (
+                <div
+                  key={entry.id}
+                  className={`flex items-center justify-between gap-2 p-3 rounded-xl border-2 ${
+                    isAdvanced
+                      ? 'bg-kapoww-green/20 border-kapoww-green/80'
+                      : isElimThisRound
+                      ? 'bg-red-950/50 border-red-400/60 opacity-85'
+                      : 'bg-black/25 border-white/10 opacity-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-white text-[#2E1065] font-heading text-xs flex items-center justify-center shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-sans font-bold text-sm sm:text-base text-white truncate">
+                        {entry.name}
+                      </p>
+                      <p className="text-[11px] font-sans font-semibold text-white/70">
+                        Round: {entry.roundScore} pts &bull; Total: {entry.score}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-1 rounded-full font-heading text-[10px] shrink-0 flex items-center gap-1 ${
+                      isAdvanced
+                        ? 'bg-kapoww-green text-slate-950'
+                        : isElimThisRound
+                        ? 'bg-red-500 text-white'
+                        : 'bg-white/15 text-white/70'
+                    }`}
+                  >
+                    {isAdvanced ? (
+                      <>
+                        <CheckCircle size={13} weight="fill" />
+                        Advanced
+                      </>
+                    ) : isElimThisRound ? (
+                      <>
+                        <XCircle size={13} weight="fill" />
+                        Eliminated
+                      </>
+                    ) : wasElimEarlier ? (
+                      'Out'
+                    ) : (
+                      ''
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {currentPlayer?.isHost ? (
+            <Button
+              variant="success"
+              fullWidth
+              size="md"
+              disabled={isAdvancingRound}
+              onClick={async () => {
+                setIsAdvancingRound(true);
+                try {
+                  await startNextRound();
+                } finally {
+                  setIsAdvancingRound(false);
+                }
+              }}
+            >
+              {isAdvancingRound
+                ? 'Loading Next Round...'
+                : `Start ${nextStep?.name || 'Next Round'}`}
+              {!isAdvancingRound && <ArrowRight size={18} weight="bold" />}
+            </Button>
+          ) : (
+            <p className="text-center font-heading text-xs text-kapoww-warning">
+              Waiting for host to start the next round...
+            </p>
+          )}
+        </Card>
       </div>
     );
   }
 
-  const progress = (timeLeft / question.timeLimit) * 100;
-  
-  return (
-    <div className="relative min-h-[80vh] flex flex-col pt-8 pb-20">
-      
-      {/* Top HUD */}
-      <div className="fixed top-0 left-0 w-full z-50 pt-2">
-        {/* Progress Bar Container */}
-        <div className="max-w-7xl mx-auto px-6 mb-2">
-            <div className="w-full h-8 bg-black/20 rounded-full border-4 border-white shadow-heavy overflow-hidden relative">
-              <motion.div 
-                className="h-full bg-kapoww-warning shadow-[0_0_20px_rgba(255,234,0,0.5)]"
-                initial={{ width: '100%' }}
-                animate={{ width: `${progress}%` }}
-                transition={{ duration: 0.1, ease: 'linear' }}
-              />
-              <div className="absolute inset-x-0 top-0 h-4 bg-white/20 pointer-events-none" />
-            </div>
+  // =========================================================================
+  // LOADING STATE
+  // =========================================================================
+  if (!question) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#7B2CBF] p-4">
+        <div className="text-center space-y-3">
+          <div className="w-20 h-20 bg-white/15 rounded-full flex items-center justify-center mx-auto border-4 border-white/30">
+            <Lightning className="text-kapoww-warning w-10 h-10" weight="fill" />
+          </div>
+          <h2 className="text-3xl sm:text-5xl font-heading text-white">Get Ready!</h2>
+          <p className="font-sans font-semibold text-white/75 text-sm">Loading questions...</p>
         </div>
-        
-        {/* HUD Stats */}
-        <div className="max-w-7xl mx-auto px-4 xs:px-6 flex justify-between items-start pt-2">
-            <div className="flex items-center gap-2 sm:gap-4 bg-white border-4 border-white rounded-2xl sm:rounded-[2rem] px-3 py-1.5 sm:px-6 sm:py-3 shadow-heavy">
-               <div className="w-8 h-8 sm:w-12 sm:h-12 bg-kapoww-orange text-white font-heading text-lg sm:text-2xl flex items-center justify-center rounded-lg sm:rounded-[1.25rem] border-2 sm:border-4 border-white shadow-heavy rotate-6">
-                  {currentPlayer?.name.charAt(0) || '?'}
-               </div>
-               <div className="flex flex-col pr-2 sm:pr-4">
-                  <span className="text-[8px] sm:text-[10px] font-heading text-kapoww-purple/40 tracking-widest uppercase mb-0.5">Player</span>
-                  <span className="font-heading text-xs sm:text-base text-kapoww-purple line-clamp-1 max-w-[80px] sm:max-w-none">{currentPlayer ? getDisplayName(currentPlayer) : 'Loading...'}</span>
-               </div>
-               <div className="h-6 sm:h-10 w-[2px] sm:w-[4px] bg-kapoww-purple/10 rounded-full" />
-               <div className="flex flex-col pl-1 sm:pl-2">
-                  <span className="text-[8px] sm:text-[10px] font-heading text-kapoww-purple/40 tracking-widest uppercase mb-0.5">Score</span>
-                  <span className="font-heading text-base sm:text-2xl text-kapoww-orange italic">{currentPlayer?.score || 0}</span>
-               </div>
+      </div>
+    );
+  }
+
+  const effectiveTimeLimit = settings.timeLimit || question.timeLimit || 20;
+  const progress = Math.max(0, Math.min(100, (timeLeft / effectiveTimeLimit) * 100));
+
+  // Team voting metrics for the current question
+  const myTeamMembers = myTeam ? players.filter((p) => p.teamId === myTeam.id) : [];
+  const myTeamVotes = myTeam ? currentVotes.filter((v) => v.teamId === myTeam.id) : [];
+  const voteCountsByOption: Record<number, number> = {};
+  let maxOptionVotes = 0;
+  myTeamVotes.forEach((v) => {
+    if (v.selectedOption >= 0) {
+      const next = (voteCountsByOption[v.selectedOption] || 0) + 1;
+      voteCountsByOption[v.selectedOption] = next;
+      if (next > maxOptionVotes) maxOptionVotes = next;
+    }
+  });
+  const leadingOptions =
+    maxOptionVotes > 0
+      ? Object.entries(voteCountsByOption)
+          .filter(([, count]) => count === maxOptionVotes)
+          .map(([opt]) => Number(opt))
+          .sort((a, b) => a - b)
+      : [];
+
+  const roundNum = tournamentState?.currentRound || 1;
+  const currentResolutionKey = `${roundNum}-${currentQuestionIndex}`;
+  const isResolvedForCurrentQ =
+    tournamentState?.lastResolvedQuestionKey === currentResolutionKey;
+  const myTeamOutcome =
+    isTeams && myTeam && isResolvedForCurrentQ
+      ? tournamentState?.lastQuestionOutcomes?.[myTeam.id] || null
+      : null;
+
+  const displayScore = isTeams ? myTeam?.score ?? 0 : currentPlayer?.score ?? 0;
+  const displayLabel = isTeams ? myTeam?.name || 'No Team' : currentPlayer ? getDisplayName(currentPlayer) : 'Player';
+
+  const standingsList = isTeams
+    ? [...teams].sort((a, b) =>
+        isTournament ? b.roundScore - a.roundScore || b.score - a.score : b.score - a.score
+      )
+    : [...players].sort((a, b) =>
+        isTournament ? b.roundScore - a.roundScore || b.score - a.score : b.score - a.score
+      );
+
+  return (
+    <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-5 flex flex-col gap-3.5 sm:gap-5 flex-1">
+      {/* Top HUD */}
+      <div className="space-y-2.5">
+        {/* Timer Progress Bar */}
+        <div className="w-full h-4 sm:h-5 bg-black/30 rounded-full border-[3px] border-white overflow-hidden relative shadow-[0_3px_0_0_rgba(0,0,0,0.25)]">
+          <motion.div
+            className={`h-full ${timeLeft <= 5 ? 'bg-kapoww-error' : 'bg-kapoww-warning'}`}
+            initial={{ width: '100%' }}
+            animate={{ width: `${progress}%` }}
+            transition={{ duration: 0.1, ease: 'linear' }}
+          />
+        </div>
+
+        {/* Score + Meta + Sound Row */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 bg-white border-[3px] border-white rounded-xl px-2.5 py-1.5 shadow-[0_4px_0_0_rgba(0,0,0,0.25)] min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-kapoww-orange text-white font-heading text-xs sm:text-sm flex items-center justify-center rounded-lg shrink-0">
+              {isTeams ? <UsersThree size={16} weight="fill" /> : displayLabel.charAt(0).toUpperCase()}
             </div>
- 
-            <button 
-                onClick={toggleSound}
-                className={`w-10 h-10 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl flex items-center justify-center transition-all border-2 sm:border-4 border-white shadow-heavy ${isSoundEnabled ? 'bg-kapoww-warning text-black' : 'bg-white text-kapoww-purple opacity-60'}`}
+            <div className="min-w-0">
+              <p className="font-sans font-bold text-xs text-[#2E1065] truncate max-w-[95px] sm:max-w-[160px]">
+                {displayLabel}
+              </p>
+              <p className="font-heading text-xs sm:text-sm text-kapoww-orange leading-none">
+                {displayScore} pts
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isTournament && tournamentState && (
+              <span className="px-2.5 py-1 rounded-xl bg-kapoww-warning text-[#2E1065] border-2 border-white font-heading text-[10px] sm:text-xs">
+                {tournamentState.roundName}
+              </span>
+            )}
+            <span className="px-2.5 py-1 rounded-xl bg-black/30 border-2 border-white/30 font-heading text-xs text-white">
+              {Math.ceil(timeLeft)}s
+            </span>
+            <button
+              type="button"
+              aria-label={isSoundEnabled ? 'Mute sound' : 'Unmute sound'}
+              onClick={toggleSound}
+              className={`w-9 h-9 rounded-xl flex items-center justify-center border-[3px] border-white shadow-[0_3px_0_0_rgba(0,0,0,0.25)] cursor-pointer ${
+                isSoundEnabled ? 'bg-kapoww-warning text-[#2E1065]' : 'bg-white/80 text-[#5B1F91]'
+              }`}
             >
-                {isSoundEnabled ? <SpeakerHigh className="w-5 h-5 sm:w-8 sm:h-8" weight="fill" /> : <SpeakerSlash className="w-5 h-5 sm:w-8 sm:h-8" weight="bold" />}
+              {isSoundEnabled ? (
+                <SpeakerHigh size={18} weight="fill" />
+              ) : (
+                <SpeakerSlash size={18} weight="bold" />
+              )}
             </button>
+          </div>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto w-full px-6 flex flex-col flex-1 z-10 pt-12 md:pt-16">
-        {/* Question Info Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 sm:gap-8 mb-4 md:mb-6">
-           <div className="flex flex-col">
-              <span className="font-heading text-white/60 uppercase tracking-[0.4em] text-[10px] sm:text-xs mb-2 sm:mb-3 italic drop-shadow-md">CURRENT BATTLE</span>
-              <div className="flex items-baseline gap-2 sm:gap-4">
-                 <span className="font-heading text-5xl sm:text-7xl text-white italic drop-shadow-lg leading-none">{questionNumber}</span>
-                 <span className="font-heading text-2xl sm:text-3xl text-white/40 italic">/</span>
-                 <span className="font-heading text-3xl sm:text-4xl text-white/50 italic">{totalQuestions}</span>
-              </div>
-           </div>
-
-           <div className="flex items-center gap-3 sm:gap-6">
-              <div className="px-4 py-1.5 sm:px-6 sm:py-2 rounded-full border-2 sm:border-4 border-white bg-white/10 font-heading text-[10px] sm:text-xs text-white uppercase tracking-widest shadow-heavy">
-                 {question.difficulty || 'MEDIUM'}
-              </div>
-              <div className="bg-kapoww-orange px-4 py-2 sm:px-8 sm:py-3 rounded-xl sm:rounded-[2rem] border-2 sm:border-4 border-white shadow-heavy flex items-center gap-2 sm:gap-4 -rotate-3">
-                 <Lightning className="w-5 h-5 sm:w-8 sm:h-8 text-white" weight="fill" />
-                 <span className="font-heading text-xl sm:text-3xl text-white italic">{question.points}</span>
-              </div>
-           </div>
+      {/* Spectator Banner if eliminated in Tournament */}
+      {isEliminated && (
+        <div className="px-3 py-2 rounded-xl bg-black/40 border-2 border-white/25 text-white flex items-center justify-center gap-2 text-xs font-sans font-bold">
+          <Eye size={16} weight="bold" className="text-kapoww-warning shrink-0" />
+          <span>You were eliminated &mdash; watching as a spectator</span>
         </div>
+      )}
 
-        {/* Question Card */}
-        <Card variant="yellow" className="min-h-[140px] sm:min-h-[220px] md:min-h-[240px] flex items-center justify-center text-center p-4 sm:p-8 md:p-10 lg:p-12 mb-4 md:mb-8">
-          <motion.div
-            key={question.id}
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="w-full"
-          >
-            <h2 className="text-2xl sm:text-4xl md:text-5xl lg:text-6xl font-heading text-kapoww-purple leading-tight tracking-tighter drop-shadow-xl break-words italic">
-              {question.text}
-            </h2>
-          </motion.div>
-        </Card>
+      {/* Question Meta Row */}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-heading text-white/90 text-sm sm:text-base">
+          Q{questionNumber} <span className="text-white/50">/ {totalQuestions}</span>
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="px-2.5 py-0.5 rounded-full bg-black/30 border border-white/25 font-heading text-[10px] text-white">
+            {question.difficulty || 'medium'}
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-kapoww-orange border border-white font-heading text-[10px] text-white flex items-center gap-1">
+            <Lightning size={12} weight="fill" />
+            {question.points}
+          </span>
+        </div>
+      </div>
 
-        {/* Choices Grid OR Leaderboard */}
-        <div className="mt-auto">
-          <AnimatePresence mode="wait">
-            {selectedAnswer === null ? (
-              <motion.div 
-                key="choices"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6"
-              >
+      {/* Question Card */}
+      <Card variant="yellow" innerClassName="min-h-[110px] sm:min-h-[150px] flex items-center justify-center text-center p-4 sm:p-6">
+        <motion.h2
+          key={question.id}
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="text-lg sm:text-2xl md:text-3xl font-heading text-[#2E1065] leading-snug break-words"
+        >
+          {question.text}
+        </motion.h2>
+      </Card>
+
+      {/* Main Interactive Area */}
+      <div className="flex-1 flex flex-col">
+        <AnimatePresence mode="wait">
+          {/* TEAM REVEAL OR SOLO POST-ANSWER STANDINGS */}
+          {(isTeams && teamRevealPhase) || (!isTeams && selectedAnswer !== null) ? (
+            <motion.div
+              key="standings"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="bg-black/30 rounded-2xl p-3.5 sm:p-5 border-[3px] border-white/25 space-y-4"
+            >
+              {/* Correct Answer Banner */}
+              <div className="p-3 rounded-xl bg-kapoww-green/20 border-2 border-kapoww-green flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="font-heading text-[10px] text-kapoww-warning block">
+                    Correct Answer
+                  </span>
+                  <p className="font-sans font-bold text-sm sm:text-lg text-white">
+                    {question.options[question.correctAnswerIndex]}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs font-heading text-white/90 shrink-0">
+                  <HourglassMedium size={16} className="animate-spin" />
+                  {isTeams ? 'Next question...' : `Next in ${Math.ceil(timeLeft)}s`}
+                </div>
+              </div>
+
+              {/* Team Vote Outcome Breakdown */}
+              {isTeams && myTeamOutcome && (
+                <div className="p-3 rounded-xl bg-white/10 border-2 border-white/20 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-heading text-xs sm:text-sm text-white">
+                      {myTeam?.name} Result
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full font-heading text-xs ${
+                        myTeamOutcome.status === 'correct'
+                          ? 'bg-kapoww-green text-slate-950'
+                          : myTeamOutcome.status === 'split'
+                          ? 'bg-kapoww-warning text-slate-950'
+                          : myTeamOutcome.status === 'abstained'
+                          ? 'bg-white/25 text-white'
+                          : 'bg-red-500 text-white'
+                      }`}
+                    >
+                      {myTeamOutcome.status === 'correct'
+                        ? `Majority Correct (+${myTeamOutcome.pointsAwarded})`
+                        : myTeamOutcome.status === 'split'
+                        ? `Tie Split (+${myTeamOutcome.pointsAwarded})`
+                        : myTeamOutcome.status === 'abstained'
+                        ? 'No Active Votes (+0)'
+                        : 'Wrong Majority (+0)'}
+                    </span>
+                  </div>
+                  <p className="text-xs font-sans text-white/80">
+                    {myTeamOutcome.dontKnowCount > 0 && (
+                      <span>{myTeamOutcome.dontKnowCount} passed (&ldquo;I don&rsquo;t know&rdquo;) &bull; </span>
+                    )}
+                    {myTeamOutcome.abstainedCount > 0 && (
+                      <span>{myTeamOutcome.abstainedCount} abstained &bull; </span>
+                    )}
+                    <span>
+                      {myTeamOutcome.winningOptions.length > 0
+                        ? `Top pick: ${myTeamOutcome.winningOptions
+                            .map((o) => String.fromCharCode(65 + o))
+                            .join(' & ')}`
+                        : 'No option selected'}
+                    </span>
+                  </p>
+                </div>
+              )}
+
+              {/* Standings */}
+              <div className="space-y-2">
+                <h3 className="font-heading text-xs sm:text-sm text-white/85">
+                  {isTeams ? 'Team Standings' : 'Standings'}
+                </h3>
+                {(isTeams ? standingsList : standingsList.slice(0, 5)).map((entry, rank) => {
+                  const isMe = isTeams
+                    ? entry.id === myTeam?.id
+                    : entry.id === currentPlayer?.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border-2 ${
+                        isMe
+                          ? 'bg-kapoww-purple border-white'
+                          : 'bg-white/5 border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-white text-[#2E1065] font-heading text-xs flex items-center justify-center shrink-0">
+                          {rank + 1}
+                        </span>
+                        <span className="font-sans font-bold text-sm text-white truncate">
+                          {isTeams ? entry.name : getDisplayName(entry as (typeof players)[0])}
+                        </span>
+                      </div>
+                      <span className="font-heading text-sm sm:text-base text-kapoww-warning shrink-0">
+                        {isTournament ? entry.roundScore : entry.score}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </motion.div>
+          ) : (
+            /* CHOICES VIEW */
+            <motion.div
+              key="choices"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="space-y-3"
+            >
+              {/* Team live voting status bar */}
+              {isTeams && myTeam && !isEliminated && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/30 border border-white/20 text-xs font-sans font-semibold text-white">
+                  <span>
+                    Team votes: <strong className="text-kapoww-warning">{myTeamVotes.length}</strong> / {myTeamMembers.length}
+                  </span>
+                  <span>
+                    {leadingOptions.length === 1
+                      ? `Most selected: ${String.fromCharCode(65 + leadingOptions[0])} (${maxOptionVotes})`
+                      : leadingOptions.length > 1
+                      ? `Tied: ${leadingOptions.map((o) => String.fromCharCode(65 + o)).join(' & ')} (${maxOptionVotes} each)`
+                      : selectedAnswer === -1
+                      ? 'You passed (not counted against team)'
+                      : 'Vote with your team!'}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
                 {question.options.map((choice, idx) => (
                   <ChoiceButton
                     key={idx}
@@ -221,115 +584,79 @@ const GameView: React.FC = () => {
                     index={idx}
                     selected={selectedAnswer === idx}
                     correct={null}
-                    disabled={false}
+                    disabled={isEliminated || selectedAnswer !== null}
+                    voteCount={isTeams ? voteCountsByOption[idx] : undefined}
+                    isLeading={isTeams && maxOptionVotes > 0 && leadingOptions.includes(idx)}
                     onClick={() => submitAnswer(idx, timeLeft)}
                   />
                 ))}
-              </motion.div>
-            ) : (
-              <motion.div
-                key="leaderboard"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="bg-white/10 backdrop-blur-md rounded-[3rem] p-6 sm:p-8 border-4 border-white/20 overflow-hidden"
-              >
-                <div className="flex flex-col sm:flex-row items-center justify-between mb-6 gap-4 text-center sm:text-left">
-                  <h3 className="text-3xl sm:text-4xl font-heading text-white italic uppercase tracking-tighter">Squad Rankings</h3>
-                  <div className="bg-kapoww-orange px-6 py-2 rounded-full border-2 border-white flex items-center gap-3">
-                    <HourglassMedium size={24} className="text-white animate-spin" />
-                    <span className="font-heading text-white text-lg sm:text-xl uppercase italic">Next in {Math.ceil(timeLeft)}s</span>
-                  </div>
-                </div>
+              </div>
 
-                <div className="mb-6 p-4 sm:p-6 rounded-2xl sm:rounded-[2rem] bg-kapoww-success/20 border-4 border-white/20 backdrop-blur-md flex flex-col sm:flex-row items-center gap-4 sm:gap-8">
-                  <div className="px-4 py-1.5 rounded-full bg-kapoww-success text-white font-heading text-xs sm:text-sm uppercase tracking-widest shadow-heavy -rotate-2">
-                    CORRECT ANSWER
-                  </div>
-                  <p className="text-white font-heading text-xl sm:text-2xl italic tracking-tight text-center sm:text-left">
-                    {question.options[question.correctAnswerIndex]}
-                  </p>
-                </div>
-
-                <div className="space-y-3 sm:space-y-4">
-                  {[...players].sort((a, b) => b.score - a.score).slice(0, 5).map((player, rank) => (
-                    <motion.div
-                      key={player.id}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: rank * 0.1 }}
-                      className={`flex items-center gap-4 sm:gap-6 p-3 sm:p-4 rounded-2xl border-2 ${player.id === currentPlayer?.id ? 'bg-kapoww-purple border-white shadow-heavy scale-105 z-10 relative' : 'bg-white/5 border-white/10'}`}
-                    >
-                      <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white flex shrink-0 items-center justify-center font-heading text-kapoww-purple text-xl sm:text-2xl">
-                        {rank + 1}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className={`font-heading text-xl sm:text-2xl italic truncate ${player.id === currentPlayer?.id ? 'text-white' : 'text-white/60'}`}>
-                          {getDisplayName(player)}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className={`font-heading text-2xl sm:text-3xl italic ${player.id === currentPlayer?.id ? 'text-kapoww-orange' : 'text-white'}`}>
-                          {player.score}
-                        </p>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+              {/* "I Don't Know" Pass Option in Team Mode */}
+              {isTeams && !isEliminated && (
+                <button
+                  type="button"
+                  disabled={selectedAnswer !== null}
+                  onClick={() => submitAnswer(-1, timeLeft)}
+                  className={`w-full py-2.5 px-4 rounded-xl border-2 font-sans font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    selectedAnswer === -1
+                      ? 'bg-white text-[#2E1065] border-white'
+                      : 'bg-black/30 hover:bg-black/45 text-white border-white/30'
+                  } ${selectedAnswer !== null && selectedAnswer !== -1 ? 'opacity-45 cursor-not-allowed' : ''}`}
+                >
+                  <QuestionIcon size={18} weight="bold" className="shrink-0" />
+                  <span>
+                    {selectedAnswer === -1
+                      ? "Passed — won't count against your team"
+                      : "I Don't Know (Pass — won't count against team)"}
+                  </span>
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
+      {/* Solo Instant Feedback Overlay */}
       <AnimatePresence>
-        {showFeedback && (
+        {showFeedback && !isTeams && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowFeedback(false)}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-8 bg-kapoww-purple/95 backdrop-blur-2xl cursor-pointer"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#5B1F91]/95 backdrop-blur-md cursor-pointer"
           >
             <motion.div
-              initial={{ scale: 0.5, y: 100, rotate: -15 }}
-              animate={{ scale: 1, y: 0, rotate: 0 }}
-              className="text-center"
+              initial={{ scale: 0.85, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              className="text-center space-y-4 max-w-sm w-full"
             >
-              <div className="relative mb-16">
-                <motion.div
-                  animate={{ 
-                    scale: [1, 1.15, 1],
-                    rotate: [0, 8, -8, 0]
-                  }}
-                  transition={{ duration: 0.5, repeat: 2 }}
-                  className="w-56 h-56 sm:w-80 sm:h-80 mx-auto relative"
-                >
-                  <div className={`absolute inset-0 blur-[60px] rounded-full opacity-60 ${isCorrect ? 'bg-kapoww-success' : 'bg-kapoww-error'}`} />
-                  
-                  <img 
-                    src={`/assets/status-${isCorrect ? (timeLeft > question.timeLimit * 0.8 ? 'perfect' : 'good') : 'bad'}.svg`} 
-                    alt={isCorrect ? 'Correct' : 'Wrong'} 
-                    className="w-full h-full object-contain relative z-10 drop-shadow-[0_20px_50px_rgba(0,0,0,0.5)]"
-                  />
-                </motion.div>
-              </div>
-
-              <h4 className={`text-6xl sm:text-8xl lg:text-[10rem] font-heading tracking-tighter uppercase italic leading-none mb-6 select-none ${isCorrect ? 'text-kapoww-success' : 'text-kapoww-error'} drop-shadow-2xl`}>
-                {isCorrect ? (timeLeft > question.timeLimit * 0.8 ? 'BOOM!' : 'NICE!') : 'OOPS!'}
+              <img
+                src={`/assets/status-${
+                  isCorrect
+                    ? timeLeft > effectiveTimeLimit * 0.8
+                      ? 'perfect'
+                      : 'good'
+                    : 'bad'
+                }.svg`}
+                alt={isCorrect ? 'Correct' : 'Wrong'}
+                className="w-32 h-32 sm:w-44 sm:h-44 mx-auto object-contain drop-shadow-xl"
+              />
+              <h4
+                className={`text-4xl sm:text-6xl font-heading leading-none ${
+                  isCorrect ? 'text-kapoww-success' : 'text-kapoww-error'
+                }`}
+              >
+                {isCorrect ? (timeLeft > effectiveTimeLimit * 0.8 ? 'BOOM!' : 'NICE!') : isCorrect === false ? 'OOPS!' : "TIME'S UP!"}
               </h4>
-              
-              <p className="text-3xl sm:text-6xl font-heading text-white italic drop-shadow-lg">
-                {isCorrect ? `+${pointsEarned} POINTS` : 'WRONG CHOICE!'}
+              <p className="text-xl sm:text-3xl font-heading text-white">
+                {isCorrect ? `+${pointsEarned} pts` : 'No points'}
               </p>
-
-              {isCorrect === null && timeLeft === 0 && (
-                 <p className="text-4xl sm:text-5xl font-heading text-kapoww-error mt-12 drop-shadow-xl italic">TIME'S UP!</p>
-              )}
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-
     </div>
   );
 };

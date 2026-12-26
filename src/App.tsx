@@ -8,7 +8,7 @@ import ResultsView from './views/ResultsView';
 import { GameProvider, useGame } from './contexts/GameContext';
 
 /**
- * Automatically navigates users to the correct page based on the 
+ * Automatically navigates users to the correct page based on the
  * synchronized game status from Supabase.
  */
 function SyncNavigator() {
@@ -19,12 +19,15 @@ function SyncNavigator() {
   useEffect(() => {
     const isRoomPath = location.pathname.match(/\/(lobby|game|results)\//);
 
-    // Only redirect to home if we are genuinely not in a game context and not on a room path
     if (status === 'home' && location.pathname !== '/' && !isRoomPath) {
       navigate('/');
     } else if (status === 'lobby' && gameCode && !location.pathname.includes(`/lobby/${gameCode}`)) {
       navigate(`/lobby/${gameCode}`);
-    } else if (status === 'playing' && gameCode && !location.pathname.includes(`/game/${gameCode}`)) {
+    } else if (
+      (status === 'playing' || status === 'round_results') &&
+      gameCode &&
+      !location.pathname.includes(`/game/${gameCode}`)
+    ) {
       navigate(`/game/${gameCode}`);
     } else if (status === 'results' && gameCode && !location.pathname.includes(`/results/${gameCode}`)) {
       navigate(`/results/${gameCode}`);
@@ -40,7 +43,7 @@ export default function App() {
       <GameProvider>
         <SyncNavigator />
         <Layout>
-          <div className="flex-1 flex flex-col pt-12 pb-24">
+          <div className="flex-1 flex flex-col">
             <Routes>
               <Route path="/" element={<HomeView />} />
               <Route path="/lobby/:code" element={<LobbyView />} />

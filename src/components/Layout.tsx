@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Lightning, Info, WifiHigh, WifiSlash, X } from '@phosphor-icons/react';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { Question, X, Trophy, UsersThree, Lightning } from '@phosphor-icons/react';
+import { useLocation } from 'react-router-dom';
 import Button from './Button';
 import Card from './Card';
 
@@ -11,97 +11,130 @@ interface LayoutProps {
 
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [showInstructions, setShowInstructions] = React.useState(false);
+  const location = useLocation();
+  const isGameRoute = location.pathname.startsWith('/game/');
 
   return (
-    <div className="relative min-h-screen flex flex-col overflow-x-hidden bg-kapoww-purple">
-      
-      {/* Global Background Asset */}
-      <div 
-        className="fixed inset-0 pointer-events-none z-0 opacity-40 mix-blend-overlay"
+    <div className="relative min-h-screen flex flex-col overflow-x-hidden bg-[#7B2CBF]">
+      {/* Global Background Pattern */}
+      <div
+        className="fixed inset-0 pointer-events-none z-0 opacity-35"
         style={{
           backgroundImage: 'url(/assets/bg-purple.svg)',
           backgroundSize: 'cover',
-          backgroundPosition: 'center'
+          backgroundPosition: 'center',
         }}
       />
 
-      <header className={`relative z-50 flex items-center justify-between pointer-events-auto transition-all ${window.location.pathname === '/game' ? 'p-2' : 'p-6'}`}>
-        <div className="flex items-center gap-4 group cursor-pointer" onClick={() => window.location.href = '/'}>
-          <span className="text-2xl sm:text-4xl font-heading tracking-tighter text-white drop-shadow-[0_4px_0_rgba(0,0,0,0.3)] sm:drop-shadow-[0_6px_0_rgba(0,0,0,0.3)]">Kapoww!</span>
-        </div>
-        
-        <div className={`flex items-center gap-4 bg-black/20 backdrop-blur-md p-1.5 rounded-2xl border-4 border-white/10 ${window.location.pathname === '/game' ? 'scale-75 origin-top-right' : ''}`}>
-          <button 
-            onClick={() => setShowInstructions(true)}
-            className="w-10 h-10 flex items-center justify-center rounded-xl bg-white border-4 border-white text-kapoww-purple shadow-heavy hover:scale-110 active:scale-95 transition-all"
-          >
-            <Info size={20} weight="bold" />
-          </button>
-        </div>
-      </header>
+      {/* Subtle Halftone Global Texture */}
+      <div className="fixed inset-0 pointer-events-none z-0 opacity-[0.04] bg-[url('/assets/halftone.svg')] bg-[length:180px]" />
 
-      <main className="relative z-10 flex-1 flex flex-col">
+      {/* Header (hidden on active game screen since GameView has its own HUD) */}
+      {!isGameRoute && (
+        <header className="relative z-40 w-full max-w-5xl mx-auto flex items-center justify-between px-3 py-3 sm:px-6 sm:py-4">
+          <button
+            type="button"
+            onClick={() => (window.location.href = '/')}
+            className="text-xl sm:text-3xl font-heading tracking-tight text-white drop-shadow-[0_3px_0_rgba(0,0,0,0.35)] hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            Kapoww!
+          </button>
+
+          <button
+            type="button"
+            aria-label="How to play"
+            onClick={() => setShowInstructions(true)}
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-white border-[3px] border-white text-[#5B1F91] shadow-[0_4px_0_0_rgba(0,0,0,0.3)] hover:-translate-y-0.5 active:translate-y-0.5 transition-all cursor-pointer"
+          >
+            <Question size={20} weight="bold" />
+          </button>
+        </header>
+      )}
+
+      <main className="relative z-10 flex-1 flex flex-col w-full">
         {children}
       </main>
 
-      <footer className="relative z-20 p-12 text-center">
-         <p className="text-white/70 font-heading text-[10px] uppercase tracking-[0.4em] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">
-           &copy; 2026 KAPOWW BY VERSIONPHI &bull; THE ULTIMATE SQUAD EXPERIENCE
-         </p>
-      </footer>
+      {!isGameRoute && (
+        <footer className="relative z-20 py-4 px-3 text-center">
+          <p className="text-white/60 font-sans font-semibold text-xs">
+            &copy; 2026 Kapoww! by VersionPhi
+          </p>
+        </footer>
+      )}
 
-      {/* Subtle Halftone Global Texture */}
-      <div className="fixed inset-0 pointer-events-none z-50 opacity-[0.05] bg-[url('/assets/halftone.svg')] bg-[length:200px]" />
-
-      {/* Setup Instructions Modal */}
+      {/* How to Play Modal */}
       <AnimatePresence>
         {showInstructions && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-kapoww-purple/90 backdrop-blur-md"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-black/70 backdrop-blur-sm overflow-y-auto"
             onClick={() => setShowInstructions(false)}
           >
             <motion.div
-              initial={{ scale: 0.9, y: 50, rotate: -2 }}
-              animate={{ scale: 1, y: 0, rotate: 0 }}
-              exit={{ scale: 0.9, y: 50 }}
-              className="w-full max-w-5xl"
+              initial={{ scale: 0.94, y: 16 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.94, y: 16 }}
+              className="w-full max-w-2xl my-auto"
               onClick={(e) => e.stopPropagation()}
             >
-              <Card variant="purple" className="p-8 sm:p-10 relative overflow-visible">
-                 <button 
-                   onClick={() => setShowInstructions(false)}
-                   className="absolute -top-4 -right-4 w-12 h-12 rounded-2xl bg-kapoww-orange text-white border-4 border-white shadow-heavy flex items-center justify-center hover:scale-110 active:scale-95 transition-transform z-20"
-                 >
-                   <X size={24} weight="bold" />
-                 </button>
+              <Card variant="purple" innerClassName="p-4 sm:p-6">
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <h2 className="text-xl sm:text-3xl font-heading text-white">
+                    How to Play
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={() => setShowInstructions(false)}
+                    className="w-9 h-9 rounded-xl bg-kapoww-orange text-white border-[3px] border-white shadow-[0_4px_0_0_#C96D00] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X size={18} weight="bold" />
+                  </button>
+                </div>
 
-                 <div className="text-center mb-8">
-                   <h2 className="text-5xl sm:text-7xl font-heading mb-2 text-white drop-shadow-lg italic">HOW TO <span className="text-kapoww-warning italic-none">PLAY</span></h2>
-                   <p className="text-white/60 font-heading uppercase tracking-[0.3em] text-sm italic">Master the art of trivia</p>
-                 </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mb-8">
-                    {[
-                      { step: '01', title: 'IDENTIFY', desc: "Choose a legendary name or let the dice decide." },
-                      { step: '02', title: 'ORCHESTRATE', desc: "Host a lobby with your category or join a squad." },
-                      { step: '03', title: 'DOMINATE', desc: "Answer correctly and fast. Speed earns extra points!" }
-                    ].map((item, i) => (
-                      <div key={i} className="flex md:flex-col items-center md:text-center p-4 sm:p-6 rounded-2xl sm:rounded-[2rem] bg-white/10 border-4 border-white/20 transition-colors group gap-4 md:gap-2">
-                        <span className="font-heading text-3xl sm:text-5xl text-white/20 group-hover:text-white/40 transition-colors shrink-0">{item.step}</span>
-                        <div className="flex flex-col">
-                          <h3 className="text-xl sm:text-2xl font-heading text-white mb-1 md:mb-2 text-left md:text-center leading-none">{item.title}</h3>
-                          <p className="text-white/60 text-[10px] sm:text-sm font-heading leading-tight sm:leading-relaxed uppercase tracking-tighter text-left md:text-center">{item.desc}</p>
-                        </div>
-                      </div>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+                  <div className="p-3.5 rounded-2xl bg-black/25 border-2 border-white/20">
+                    <div className="flex items-center gap-2 mb-1.5 text-kapoww-warning">
+                      <Lightning size={20} weight="fill" />
+                      <h3 className="text-sm font-heading text-white">Quiz Mode</h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-white/85 font-sans leading-snug">
+                      Answer fast for speed bonuses. Highest total score at the end takes the crown.
+                    </p>
                   </div>
 
-                 <Button variant="success" fullWidth size="lg" onClick={() => setShowInstructions(false)}>
-                   LET'S DO THIS!
-                 </Button>
+                  <div className="p-3.5 rounded-2xl bg-black/25 border-2 border-white/20">
+                    <div className="flex items-center gap-2 mb-1.5 text-kapoww-orange">
+                      <Trophy size={20} weight="fill" />
+                      <h3 className="text-sm font-heading text-white">Tournament</h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-white/85 font-sans leading-snug">
+                      Up to 4 elimination rounds. Lowest scorers are knocked out each round until 1 winner remains.
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-black/25 border-2 border-white/20">
+                    <div className="flex items-center gap-2 mb-1.5 text-kapoww-blue">
+                      <UsersThree size={20} weight="fill" />
+                      <h3 className="text-sm font-heading text-white">Team Voting</h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-white/85 font-sans leading-snug">
+                      Majority vote wins. Ties split points. Unsure? Hit &ldquo;I Don&rsquo;t Know&rdquo; or abstain &mdash; it won&rsquo;t hurt your team.
+                    </p>
+                  </div>
+                </div>
+
+                <Button
+                  variant="success"
+                  fullWidth
+                  size="md"
+                  onClick={() => setShowInstructions(false)}
+                >
+                  Got It!
+                </Button>
               </Card>
             </motion.div>
           </motion.div>
