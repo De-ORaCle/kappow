@@ -220,6 +220,7 @@ const ResultsView: React.FC = () => {
             <TournamentBracket
               entries={isTeams ? teams : players}
               plan={tournamentState.plan}
+              rounds={tournamentState.rounds}
               currentRound={tournamentState.currentRound}
               highlightId={isTeams ? currentPlayer?.teamId : currentPlayer?.id}
             />

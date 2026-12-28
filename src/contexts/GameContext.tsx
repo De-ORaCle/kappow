@@ -15,9 +15,11 @@ import { useSound } from '../hooks/useSound';
 import { getRandomName, getAvailableName } from '../utils/nameGenerator';
 import {
   computeEliminations,
+  createBracketRound,
   createInitialTeams,
   DEFAULT_GAME_SETTINGS,
   getTournamentRoundPlan,
+  resolveBracketRound,
   resolveTeamVote,
 } from '../utils/gameLogic';
 
@@ -553,17 +555,20 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // Build initial TournamentState if tournament mode is active
     let initialTournament: TournamentState | null = null;
     if (activeSettings.mode === 'tournament') {
-      const competitorCount =
+      const competitorIds =
         activeSettings.playFormat === 'teams'
-          ? activeTeams.length
-          : playersRef.current.length;
+          ? activeTeams.map((t) => t.id)
+          : playersRef.current.map((p) => p.id);
 
-      const plan = getTournamentRoundPlan(competitorCount);
+      const plan = getTournamentRoundPlan(competitorIds.length);
+      const firstRound = createBracketRound(plan[0], competitorIds);
+
       initialTournament = {
         currentRound: 1,
         totalRounds: plan.length,
         roundName: plan[0].name,
         plan,
+        rounds: [firstRound],
         eliminatedIdsThisRound: [],
         advancedIdsThisRound: [],
         lastQuestionOutcomes: {},
@@ -708,13 +713,27 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     if (activeSettings.mode === 'tournament' && tState) {
       const currentStep = tState.plan[tState.currentRound - 1];
+      const nextStep = tState.plan[tState.currentRound];
       const isFinalRound =
         tState.currentRound >= tState.totalRounds || (currentStep && currentStep.advanceCount <= 1);
 
+      const existingRounds = Array.isArray(tState.rounds) ? [...tState.rounds] : [];
+
       if (activeSettings.playFormat === 'teams') {
         const activeTeams = teamsRef.current.filter((t) => !t.eliminated);
-        const targetAdvance = currentStep ? currentStep.advanceCount : 1;
-        const { advancedIds, eliminatedIds } = computeEliminations(activeTeams, targetAdvance);
+        const currentRoundObj =
+          existingRounds[tState.currentRound - 1] ||
+          createBracketRound(currentStep, activeTeams.map((t) => t.id));
+
+        const { resolvedRound, advancedIds, eliminatedIds } = resolveBracketRound(
+          currentRoundObj,
+          activeTeams
+        );
+
+        existingRounds[tState.currentRound - 1] = resolvedRound;
+        if (!isFinalRound && nextStep) {
+          existingRounds[tState.currentRound] = createBracketRound(nextStep, advancedIds);
+        }
 
         const updatedTeams = teamsRef.current.map((t) =>
           eliminatedIds.includes(t.id)
@@ -724,6 +743,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         const nextTState: TournamentState = {
           ...tState,
+          rounds: existingRounds,
           advancedIdsThisRound: advancedIds,
           eliminatedIdsThisRound: eliminatedIds,
         };
@@ -735,14 +755,27 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         });
 
         if (isFinalRound && updatedTeams.length > 0) {
-          const winner = [...updatedTeams].sort((a, b) => b.score - a.score)[0];
+          const winner =
+            updatedTeams.find((t) => advancedIds.includes(t.id)) ||
+            [...updatedTeams].sort((a, b) => b.score - a.score)[0];
           if (winner) await quizService.pushLeaderboardScore(winner.name, winner.score);
         }
       } else {
-        // Solo tournament elimination
+        // Solo tournament head-to-head / group elimination
         const activePlayers = playersRef.current.filter((p) => !p.eliminated);
-        const targetAdvance = currentStep ? currentStep.advanceCount : 1;
-        const { advancedIds, eliminatedIds } = computeEliminations(activePlayers, targetAdvance);
+        const currentRoundObj =
+          existingRounds[tState.currentRound - 1] ||
+          createBracketRound(currentStep, activePlayers.map((p) => p.id));
+
+        const { resolvedRound, advancedIds, eliminatedIds } = resolveBracketRound(
+          currentRoundObj,
+          activePlayers
+        );
+
+        existingRounds[tState.currentRound - 1] = resolvedRound;
+        if (!isFinalRound && nextStep) {
+          existingRounds[tState.currentRound] = createBracketRound(nextStep, advancedIds);
+        }
 
         await Promise.all(
           eliminatedIds.map((pid) =>
@@ -755,6 +788,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
         const nextTState: TournamentState = {
           ...tState,
+          rounds: existingRounds,
           advancedIdsThisRound: advancedIds,
           eliminatedIdsThisRound: eliminatedIds,
         };
@@ -822,10 +856,22 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       )
     );
 
+    const existingRounds = Array.isArray(tState.rounds) ? [...tState.rounds] : [];
+    if (nextStep && !existingRounds[nextRoundNum - 1]) {
+      const survivorIds =
+        tState.advancedIdsThisRound.length > 0
+          ? tState.advancedIdsThisRound
+          : activeSettings.playFormat === 'teams'
+          ? teamsRef.current.filter((t) => !t.eliminated).map((t) => t.id)
+          : playersRef.current.filter((p) => !p.eliminated).map((p) => p.id);
+      existingRounds[nextRoundNum - 1] = createBracketRound(nextStep, survivorIds);
+    }
+
     const nextTState: TournamentState = {
       ...tState,
       currentRound: nextRoundNum,
       roundName: nextStep?.name || `Round ${nextRoundNum}`,
+      rounds: existingRounds,
       eliminatedIdsThisRound: [],
       advancedIdsThisRound: [],
       lastQuestionOutcomes: {},

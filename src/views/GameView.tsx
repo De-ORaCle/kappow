@@ -206,6 +206,7 @@ const GameView: React.FC = () => {
               <TournamentBracket
                 entries={isTeams ? teams : players}
                 plan={tournamentState.plan}
+                rounds={tournamentState.rounds}
                 currentRound={tournamentState.currentRound}
                 highlightId={isTeams ? currentPlayer?.teamId : currentPlayer?.id}
               />
@@ -362,6 +363,26 @@ const GameView: React.FC = () => {
         isTournament ? b.roundScore - a.roundScore || b.score - a.score : b.score - a.score
       );
 
+  // Find current 1v1 matchup opponent in knockout rounds
+  const myCompetitorId = isTeams ? currentPlayer?.teamId : currentPlayer?.id;
+  const activeBracketRound =
+    isTournament && tournamentState?.rounds
+      ? tournamentState.rounds[tournamentState.currentRound - 1]
+      : null;
+  const myKnockoutMatch =
+    activeBracketRound && activeBracketRound.format === 'knockout' && myCompetitorId
+      ? activeBracketRound.matches.find((m) => m.competitorIds.includes(myCompetitorId)) || null
+      : null;
+  const opponentId = myKnockoutMatch
+    ? myKnockoutMatch.competitorIds.find((id) => id !== myCompetitorId) || null
+    : null;
+  const opponentEntry = opponentId
+    ? (isTeams
+        ? teams.find((t) => t.id === opponentId)
+        : players.find((p) => p.id === opponentId)) || null
+    : null;
+  const myRoundScore = isTeams ? myTeam?.roundScore ?? 0 : currentPlayer?.roundScore ?? 0;
+
   return (
     <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 py-3 sm:py-5 flex flex-col gap-3.5 sm:gap-5 flex-1">
       {/* Top HUD */}
@@ -424,6 +445,23 @@ const GameView: React.FC = () => {
         <div className="px-3 py-2 rounded-xl bg-black/40 border-2 border-white/25 text-white flex items-center justify-center gap-2 text-xs font-sans font-bold">
           <Eye size={16} weight="bold" className="text-kapoww-warning shrink-0" />
           <span>You were eliminated &mdash; watching as a spectator</span>
+        </div>
+      )}
+
+      {/* Live 1v1 Head-to-Head Matchup Banner */}
+      {!isEliminated && opponentEntry && (
+        <div className="px-3 py-2 rounded-xl bg-black/35 border-2 border-kapoww-warning/50 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-sans font-bold text-white truncate">{displayLabel}</span>
+            <span className="font-heading text-kapoww-warning shrink-0">{myRoundScore}</span>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-kapoww-warning text-[#2E1065] font-heading text-[10px] shrink-0">
+            VS
+          </span>
+          <div className="flex items-center gap-1.5 min-w-0 justify-end">
+            <span className="font-heading text-white/80 shrink-0">{opponentEntry.roundScore}</span>
+            <span className="font-sans font-bold text-white/90 truncate">{opponentEntry.name}</span>
+          </div>
         </div>
       )}
 

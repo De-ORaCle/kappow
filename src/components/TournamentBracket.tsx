@@ -1,6 +1,6 @@
 import React from 'react';
 import { Trophy, Crown, CheckCircle, XCircle } from '@phosphor-icons/react';
-import { TournamentRoundStep } from '../types';
+import { BracketMatch, BracketRound, TournamentRoundStep } from '../types';
 
 export interface BracketEntry {
   id: string;
@@ -14,91 +14,123 @@ export interface BracketEntry {
 interface TournamentBracketProps {
   entries: BracketEntry[];
   plan: TournamentRoundStep[];
+  rounds?: BracketRound[];
   currentRound: number; // 0 in lobby, 1..N during/after rounds
   highlightId?: string | null;
   compact?: boolean;
 }
 
 /**
- * Visual Tournament Bracket showing teams/players arranged in tournament form
- * (e.g., Quarterfinals -> Semifinals -> Grand Final -> Champion).
- * Horizontally scrollable on narrow (300px) screens so matchups never clip.
+ * True Head-to-Head Tournament Bracket.
+ * - Uses recorded `rounds` (exact 1v1 matchups + per-round scores + 1 winner / 1 loser per match)
+ *   when available, and falls back to initial seeding preview in the lobby.
+ * - Horizontally scrollable on narrow (300px) screens so matchups never clip.
  */
 const TournamentBracket: React.FC<TournamentBracketProps> = ({
   entries,
   plan,
+  rounds,
   currentRound,
   highlightId,
   compact = false,
 }) => {
   if (!plan || plan.length === 0 || entries.length === 0) return null;
 
-  // Build the list of entries present in each round column
-  const getRoundParticipants = (roundIndex: number): Array<BracketEntry | null> => {
-    const step = plan[roundIndex];
-    const targetSlots = step.startCount;
+  const entryMap = new Map<string, BracketEntry>(entries.map((e) => [e.id, e]));
 
-    // Round 1 always has all starting entries
-    if (roundIndex === 0) {
-      const list: Array<BracketEntry | null> = [...entries];
-      while (list.length < targetSlots) list.push(null);
-      return list.slice(0, targetSlots);
-    }
-
-    // Future rounds (not yet reached) show TBD slots unless previous round finished
-    const prevRoundNumber = plan[roundIndex - 1].roundNumber;
-    if (currentRound < prevRoundNumber) {
-      return Array.from({ length: targetSlots }, () => null);
-    }
-
-    // Competitors who survived past the previous round
-    const survivors = entries
-      .filter((e) => !e.eliminated || (e.eliminatedRound !== null && e.eliminatedRound > prevRoundNumber))
-      .sort((a, b) => b.score - a.score);
-
-    const list: Array<BracketEntry | null> = [...survivors];
-    while (list.length < targetSlots) list.push(null);
-    return list.slice(0, targetSlots);
-  };
-
-  // Pair participants into matchups (1v2, 3v4, ...) or group if odd
-  const pairIntoMatches = (list: Array<BracketEntry | null>) => {
-    const matches: Array<Array<BracketEntry | null>> = [];
-    for (let i = 0; i < list.length; i += 2) {
-      if (i + 1 < list.length) {
-        matches.push([list[i], list[i + 1]]);
-      } else {
-        matches.push([list[i]]);
+  const buildPreviewMatches = (step: TournamentRoundStep, roundIdx: number): BracketMatch[] => {
+    const isGroup = step.format === 'group';
+    if (roundIdx === 0) {
+      const ids = entries.slice(0, step.startCount).map((e) => e.id);
+      if (isGroup) {
+        return [
+          {
+            matchIndex: 0,
+            competitorIds: ids,
+            scores: {},
+            winnerIds: [],
+            eliminatedIds: [],
+            completed: false,
+          },
+        ];
       }
+      const matches: BracketMatch[] = [];
+      for (let i = 0; i < step.startCount; i += 2) {
+        const pair: string[] = [];
+        if (ids[i]) pair.push(ids[i]);
+        if (ids[i + 1]) pair.push(ids[i + 1]);
+        matches.push({
+          matchIndex: matches.length,
+          competitorIds: pair,
+          scores: {},
+          winnerIds: [],
+          eliminatedIds: [],
+          completed: false,
+        });
+      }
+      return matches;
     }
-    return matches;
+
+    // Future round TBD slots
+    if (isGroup) {
+      return [
+        {
+          matchIndex: 0,
+          competitorIds: Array.from({ length: step.startCount }, () => ''),
+          scores: {},
+          winnerIds: [],
+          eliminatedIds: [],
+          completed: false,
+        },
+      ];
+    }
+
+    const matchCount = Math.max(1, Math.ceil(step.startCount / 2));
+    return Array.from({ length: matchCount }, (_, idx) => ({
+      matchIndex: idx,
+      competitorIds: ['', ''],
+      scores: {},
+      winnerIds: [],
+      eliminatedIds: [],
+      completed: false,
+    }));
   };
 
-  // Determine champion if final round is complete
+  // Determine champion from the completed final round (or sole remaining survivor)
   const finalStep = plan[plan.length - 1];
-  const isFinished =
-    currentRound >= finalStep.roundNumber &&
-    entries.filter((e) => !e.eliminated).length === 1;
-  const champion = isFinished ? entries.find((e) => !e.eliminated) || null : null;
+  const finalRecordedRound = rounds?.[plan.length - 1];
+  const finalWinnerId =
+    finalRecordedRound?.matches?.[0]?.completed
+      ? finalRecordedRound.matches[0].winnerIds[0]
+      : null;
+  const champion = finalWinnerId
+    ? entryMap.get(finalWinnerId) || null
+    : currentRound >= finalStep.roundNumber && entries.filter((e) => !e.eliminated).length === 1
+    ? entries.find((e) => !e.eliminated) || null
+    : null;
 
   return (
     <div className="w-full overflow-x-auto pb-2 -mx-1 px-1">
-      <div className="flex items-stretch gap-3 sm:gap-4 min-w-max">
+      <div className="flex items-stretch gap-3 sm:gap-5 min-w-max">
         {plan.map((step, roundIdx) => {
-          const participants = getRoundParticipants(roundIdx);
-          const matches = pairIntoMatches(participants);
+          const recordedRound = rounds?.[roundIdx];
+          const matches = recordedRound ? recordedRound.matches : buildPreviewMatches(step, roundIdx);
+          const isKnockout = (recordedRound?.format || step.format) !== 'group';
           const isCurrent = currentRound === step.roundNumber;
-          const isCompleted = currentRound > step.roundNumber || (isCurrent && isFinished);
+          const isCompleted =
+            recordedRound
+              ? recordedRound.matches.every((m) => m.completed)
+              : currentRound > step.roundNumber;
 
           return (
             <div
               key={step.roundNumber}
-              className={`flex flex-col ${compact ? 'w-[195px] sm:w-[220px]' : 'w-[210px] sm:w-[240px]'} shrink-0`}
+              className={`flex flex-col ${compact ? 'w-[205px] sm:w-[230px]' : 'w-[220px] sm:w-[250px]'} shrink-0`}
             >
               {/* Column Header */}
               <div
                 className={`mb-2.5 px-2.5 py-1.5 rounded-xl border-2 text-center ${
-                  isCurrent
+                  isCurrent && !isCompleted
                     ? 'bg-kapoww-warning text-[#2E1065] border-white'
                     : isCompleted
                     ? 'bg-kapoww-green/25 text-white border-kapoww-green/60'
@@ -110,73 +142,93 @@ const TournamentBracket: React.FC<TournamentBracketProps> = ({
                 </div>
                 <div
                   className={`text-[10px] font-sans font-bold ${
-                    isCurrent ? 'text-[#2E1065]/80' : 'text-white/65'
+                    isCurrent && !isCompleted ? 'text-[#2E1065]/80' : 'text-white/65'
                   }`}
                 >
-                  Top {step.advanceCount} advance
+                  {isKnockout
+                    ? `${matches.length} ${matches.length === 1 ? 'Match' : 'Matches'} • 1v1`
+                    : `Group Cut • Top ${step.advanceCount}`}
                 </div>
               </div>
 
               {/* Matchup Cards */}
-              <div className="flex-1 flex flex-col justify-around gap-2.5">
-                {matches.map((pair, matchIdx) => (
+              <div className="flex-1 flex flex-col justify-around gap-3">
+                {matches.map((match, matchIdx) => (
                   <div
                     key={matchIdx}
-                    className="rounded-xl bg-black/30 border-2 border-white/20 overflow-hidden"
+                    className="relative rounded-xl bg-black/35 border-2 border-white/20 overflow-hidden"
                   >
-                    {pair.map((entry, slotIdx) => {
-                      const wasEliminatedHere =
-                        entry && entry.eliminated && entry.eliminatedRound === step.roundNumber;
-                      const advancedPastHere =
-                        entry &&
-                        currentRound >= step.roundNumber &&
-                        (!entry.eliminated ||
-                          (entry.eliminatedRound !== null && entry.eliminatedRound > step.roundNumber));
-                      const isMe = entry && highlightId && entry.id === highlightId;
+                    {match.competitorIds.map((compId, slotIdx) => {
+                      const entry = compId ? entryMap.get(compId) || null : null;
+                      const isWinner =
+                        match.completed && !!compId && match.winnerIds.includes(compId);
+                      const isLoser =
+                        match.completed && !!compId && match.eliminatedIds.includes(compId);
+                      const isMe = !!compId && highlightId === compId;
+
+                      // Show exact score for THIS round (not cumulative total from later rounds)
+                      const roundScoreToShow =
+                        match.completed && compId && compId in match.scores
+                          ? match.scores[compId]
+                          : isCurrent && entry
+                          ? entry.roundScore
+                          : null;
 
                       return (
-                        <div
-                          key={slotIdx}
-                          className={`px-2.5 py-2 flex items-center justify-between gap-2 ${
-                            slotIdx > 0 ? 'border-t border-white/15' : ''
-                          } ${
-                            wasEliminatedHere
-                              ? 'bg-red-950/45 text-white/55 line-through'
-                              : advancedPastHere
-                              ? 'bg-kapoww-green/15 text-white'
-                              : isMe
-                              ? 'bg-kapoww-purple/50 text-white'
-                              : 'text-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {advancedPastHere ? (
-                              <CheckCircle
-                                size={13}
-                                weight="fill"
-                                className="text-kapoww-green shrink-0"
-                              />
-                            ) : wasEliminatedHere ? (
-                              <XCircle size={13} weight="fill" className="text-red-400 shrink-0" />
-                            ) : (
-                              <span className="w-2 h-2 rounded-full bg-white/30 shrink-0" />
-                            )}
-                            <span
-                              className={`text-xs font-sans font-bold truncate ${
-                                !entry ? 'text-white/40 italic font-semibold' : ''
-                              }`}
-                              title={entry?.name || 'TBD'}
-                            >
-                              {entry ? entry.name : 'TBD'}
-                            </span>
-                          </div>
-
-                          {entry && currentRound >= step.roundNumber && (
-                            <span className="font-heading text-[11px] text-kapoww-warning shrink-0">
-                              {entry.score}
-                            </span>
+                        <React.Fragment key={slotIdx}>
+                          {isKnockout && slotIdx === 1 && (
+                            <div className="relative h-0 flex items-center justify-center z-10">
+                              <span className="px-1.5 py-0.5 rounded bg-[#2E1065] border border-white/30 font-heading text-[8px] text-kapoww-warning tracking-wider">
+                                VS
+                              </span>
+                            </div>
                           )}
-                        </div>
+                          <div
+                            className={`px-2.5 py-2 flex items-center justify-between gap-2 ${
+                              slotIdx > 0 ? 'border-t border-white/15' : ''
+                            } ${
+                              isLoser
+                                ? 'bg-red-950/45 text-white/55 line-through'
+                                : isWinner
+                                ? 'bg-kapoww-green/20 text-white'
+                                : isMe
+                                ? 'bg-kapoww-purple/50 text-white'
+                                : 'text-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {isWinner ? (
+                                <CheckCircle
+                                  size={13}
+                                  weight="fill"
+                                  className="text-kapoww-green shrink-0"
+                                />
+                              ) : isLoser ? (
+                                <XCircle size={13} weight="fill" className="text-red-400 shrink-0" />
+                              ) : (
+                                <span className="w-2 h-2 rounded-full bg-white/30 shrink-0" />
+                              )}
+                              <span
+                                className={`text-xs font-sans font-bold truncate ${
+                                  !entry ? 'text-white/40 italic font-semibold' : ''
+                                }`}
+                                title={entry?.name || 'TBD'}
+                              >
+                                {entry ? entry.name : 'TBD'}
+                              </span>
+                            </div>
+
+                            {roundScoreToShow !== null && (
+                              <span
+                                className={`font-heading text-[11px] shrink-0 ${
+                                  isLoser ? 'text-white/45' : 'text-kapoww-warning'
+                                }`}
+                              >
+                                {roundScoreToShow}
+                              </span>
+                            )}
+                          </div>
+                        </React.Fragment>
                       );
                     })}
                   </div>

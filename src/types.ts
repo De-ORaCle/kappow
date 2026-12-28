@@ -77,6 +77,25 @@ export interface TournamentRoundStep {
   name: string;
   startCount: number;
   advanceCount: number;
+  /** 'knockout' = true 1v1 head-to-head matchups (1 winner per match); 'group' = pool cut (top N advance) */
+  format: 'knockout' | 'group';
+}
+
+export interface BracketMatch {
+  matchIndex: number;
+  competitorIds: string[]; // [teamA, teamB] for knockout, or all active IDs for group stage
+  scores: Record<string, number>; // round scores recorded for this specific round
+  winnerIds: string[]; // 1 winner for knockout, or top N for group stage
+  eliminatedIds: string[]; // 1 loser for knockout, or bottom eliminated for group stage
+  completed: boolean;
+}
+
+export interface BracketRound {
+  roundNumber: number;
+  name: string;
+  format: 'knockout' | 'group';
+  advanceCount: number;
+  matches: BracketMatch[];
 }
 
 export interface TournamentState {
@@ -84,6 +103,7 @@ export interface TournamentState {
   totalRounds: number;
   roundName: string;
   plan: TournamentRoundStep[];
+  rounds?: BracketRound[];
   eliminatedIdsThisRound: string[];
   advancedIdsThisRound: string[];
   lastQuestionOutcomes?: Record<string, TeamQuestionOutcome>;
